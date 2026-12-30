@@ -1,0 +1,84 @@
+{
+    "name": "生产一厂生箔&分切仓库",
+    "short_name": "仓库管理",
+    "description": "生产一厂生箔&分切仓库管理系统 - 库存管理、出入库、盘点、胶辊管理等",
+    "start_url": "/dashboard",
+    "scope": "/",
+    "display": "standalone",
+    "orientation": "portrait",
+    "background_color": "#f4f6f9",
+    "theme_color": "#0d6efd",
+    "lang": "zh-CN",
+    "dir": "ltr",
+    "categories": ["business", "productivity", "utilities"],
+    "icons": [
+        {
+            "src": "/static/icons/icon-192.png",
+            "sizes": "192x192",
+            "type": "image/png",
+            "purpose": "any"
+        },
+        {
+            "src": "/static/icons/icon-192-maskable.png",
+            "sizes": "192x192",
+            "type": "image/png",
+            "purpose": "maskable"
+        },
+        {
+            "src": "/static/icons/icon-256.png",
+            "sizes": "256x256",
+            "type": "image/png",
+            "purpose": "any"
+        },
+        {
+            "src": "/static/icons/icon-256-maskable.png",
+            "sizes": "256x256",
+            "type": "image/png",
+            "purpose": "maskable"
+        },
+        {
+            "src": "/static/icons/icon-384.png",
+            "sizes": "384x384",
+            "type": "image/png",
+            "purpose": "any"
+        },
+        {
+            "src": "/static/icons/icon-512.png",
+            "sizes": "512x512",
+            "type": "image/png",
+            "purpose": "any"
+        },
+        {
+            "src": "/static/icons/icon-512-maskable.png",
+            "sizes": "512x512",
+            "type": "image/png",
+            "purpose": "maskable"
+        }
+    ],
+    "shortcuts": [
+        {
+            "name": "库存查询",
+            "short_name": "库存",
+            "url": "/inventory",
+            "icons": [{"src": "/static/icons/icon-192.png", "sizes": "192x192"}]
+        },
+        {
+            "name": "入库",
+            "short_name": "入库",
+            "url": "/inbound",
+            "icons": [{"src": "/static/icons/icon-192.png", "sizes": "192x192"}]
+        },
+        {
+            "name": "出库",
+            "short_name": "出库",
+            "url": "/outbound",
+            "icons": [{"src": "/static/icons/icon-192.png", "sizes": "192x192"}]
+        },
+        {
+            "name": "库存盘点",
+            "short_name": "盘点",
+            "url": "/inventory-check",
+            "icons": [{"src": "/static/icons/icon-192.png", "sizes": "192x192"}]
+        }
+    ]
+}

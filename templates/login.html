@@ -1,0 +1,135 @@
+<!-- templates/login.html -->
+{% extends "base.html" %}
+{% block content %}
+<div class="row justify-content-center mt-5 pt-5">
+    <div class="col-md-4">
+        <div class="card">
+            <div class="card-header bg-primary text-white">
+                <h4 class="mb-0">用户登录</h4>
+            </div>
+            <div class="card-body">
+                <form method="POST">
+                    <div class="mb-3">
+                        <label for="username" class="form-label">用户名</label>
+                        <input type="text" class="form-control" id="username" name="username" required>
+                    </div>
+                    <div class="mb-3">
+                        <label for="password" class="form-label">密码</label>
+                        <input type="password" class="form-control" id="password" name="password" required>
+                    </div>
+                    <button type="submit" class="btn btn-primary w-100">登录</button>
+                </form>
+                <div class="mt-3 text-muted small">
+                    默认管理员: admin
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- APK 模式：服务器地址齿轮功能键 -->
+<style>
+#apkServerGear {
+    position: fixed;
+    bottom: 20px;
+    right: 20px;
+    width: 44px;
+    height: 44px;
+    border-radius: 50%;
+    background: #0d6efd;
+    color: white;
+    border: none;
+    box-shadow: 0 2px 8px rgba(0,0,0,0.3);
+    font-size: 20px;
+    cursor: pointer;
+    z-index: 9999;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    transition: transform 0.3s;
+}
+#apkServerGear:active { transform: scale(0.9); }
+#apkServerPanel {
+    position: fixed;
+    bottom: 74px;
+    right: 20px;
+    background: white;
+    border-radius: 12px;
+    box-shadow: 0 4px 16px rgba(0,0,0,0.15);
+    padding: 16px;
+    width: 300px;
+    z-index: 9999;
+    display: none;
+}
+#apkServerPanel label {
+    font-size: 13px;
+    color: #666;
+    margin-bottom: 4px;
+    display: block;
+}
+#apkServerPanel input {
+    width: 100%;
+    padding: 8px 10px;
+    border: 2px solid #e0e0e0;
+    border-radius: 8px;
+    font-size: 14px;
+    margin-bottom: 8px;
+}
+#apkServerPanel button {
+    width: 100%;
+    padding: 8px;
+    background: #0d6efd;
+    color: white;
+    border: none;
+    border-radius: 8px;
+    font-size: 14px;
+    font-weight: 600;
+    cursor: pointer;
+}
+#apkServerPanel .server-hint {
+    font-size: 11px;
+    color: #999;
+    margin-top: 6px;
+}
+</style>
+<button id="apkServerGear" title="服务器设置">⚙</button>
+<div id="apkServerPanel">
+    <label>服务器地址</label>
+    <input type="text" id="apkServerUrlInput" placeholder="http://IP:端口">
+    <button id="apkServerSaveBtn">保存并切换</button>
+    <div class="server-hint">修改后将跳转到新服务器</div>
+</div>
+<script>
+(function() {
+    // 仅在 Capacitor APK 环境中显示齿轮按钮
+    function showGearIfApk() {
+        if (typeof window.Capacitor !== 'undefined' && Capacitor.isNativePlatform) {
+            if (Capacitor.isNativePlatform()) {
+                document.getElementById('apkServerGear').style.display = 'flex';
+                var saved = localStorage.getItem('warehouse_server_url') || window.location.origin;
+                document.getElementById('apkServerUrlInput').value = saved;
+            }
+        }
+    }
+    // 延迟检测，等待 Capacitor bridge 加载
+    setTimeout(showGearIfApk, 500);
+
+    var panelOpen = false;
+    document.getElementById('apkServerGear').addEventListener('click', function() {
+        panelOpen = !panelOpen;
+        document.getElementById('apkServerPanel').style.display = panelOpen ? 'block' : 'none';
+    });
+
+    document.getElementById('apkServerSaveBtn').addEventListener('click', function() {
+        var url = document.getElementById('apkServerUrlInput').value.trim();
+        if (!url) { alert('请输入服务器地址'); return; }
+        if (!/^https?:\/\//i.test(url)) { url = 'http://' + url; }
+        url = url.replace(/\/+$/, '');
+        localStorage.setItem('warehouse_server_url', url);
+        if (url !== window.location.origin) {
+            window.location.href = url + '/login';
+        }
+    });
+})();
+</script>
+{% endblock %}

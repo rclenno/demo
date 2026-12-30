@@ -1,0 +1,262 @@
+<!-- templates/material_maintain.html (优化新增物料 + 检索功能) -->
+{% extends "base.html" %}
+{% block content %}
+<h2>物料基本信息维护</h2>
+
+{# 增加检索区域 #}
+<div class="row mb-3 align-items-end">
+    <div class="col-md-6 col-sm-12 mb-2 mb-md-0">
+        <button class="btn btn-success" data-bs-toggle="modal" data-bs-target="#materialModal" onclick="clearForm()">新增物料</button>
+    </div>
+    <div class="col-md-6 col-sm-12">
+        <div class="input-group">
+            <input type="text" class="form-control" id="searchInput" placeholder="物料编码 / 物料名称 / 规格 (不区分大小写)" autocomplete="off">
+            <button class="btn btn-outline-secondary" type="button" id="clearSearchBtn">清空</button>
+        </div>
+        <small class="text-muted" id="searchResultInfo"></small>
+    </div>
+</div>
+
+<table class="table table-bordered table-hover align-middle">
+    <thead>
+        <tr><th>ID</th><th>物料编码</th><th>物料名称</th><th>规格</th><th>单位</th><th>安全库存</th><th>库位</th><th>操作</th></tr>
+    </thead>
+    <tbody id="materialList"></tbody>
+</table>
+
+<!-- 物料新增/编辑模态框 (保持不变) -->
+<div class="modal fade" id="materialModal" tabindex="-1">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title" id="modalTitle">新增物料</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <input type="hidden" id="materialId">
+                <div class="mb-3">
+                    <label>物料编码 <span class="text-danger">*</span></label>
+                    <input type="text" class="form-control" id="editCode" required>
+                </div>
+                <div class="mb-3">
+                    <label>物料名称 <span class="text-danger">*</span></label>
+                    <input type="text" class="form-control" id="editName" required>
+                </div>
+                <div class="mb-3">
+                    <label>规格</label>
+                    <input type="text" class="form-control" id="editSpec">
+                </div>
+                <div class="mb-3">
+                    <label>单位</label>
+                    <input type="text" class="form-control" id="editUnit">
+                </div>
+                <div class="mb-3">
+                    <label>安全库存</label>
+                    <input type="number" class="form-control" id="editSafetyStock" value="0">
+                </div>
+                <div class="mb-3">
+                    <label>库位</label>
+                    <input type="text" class="form-control" id="editLocation">
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">取消</button>
+                <button type="button" class="btn btn-primary" onclick="saveMaterial()">保存</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+    // 全局变量：存储所有物料原始数据，用于前端检索
+    let allMaterials = [];
+    
+    // ==================== 渲染表格（根据传入的物料数组） ====================
+    function renderMaterialList(materials) {
+        let html = '';
+        if (!materials || materials.length === 0) {
+            html = `<tr><td colspan="8" class="text-center text-muted">暂无数据，请点击“新增物料”添加</td></tr>`;
+        } else {
+            materials.forEach(m => {
+                html += `<tr>
+                    <td>${m.id}</td>
+                    <td>${escapeHtml(m.material_code)}</td>
+                    <td>${escapeHtml(m.name)}</td>
+                    <td>${escapeHtml(m.specification) || '-'}</td>
+                    <td>${escapeHtml(m.unit) || '-'}</td>
+                    <td>${m.safety_stock}</td>
+                    <td>${escapeHtml(m.location) || '-'}</td>
+                    <td>
+                        <button class="btn btn-sm btn-warning me-1" onclick="editMaterial(${m.id})">编辑</button>
+                        <button class="btn btn-sm btn-danger" onclick="deleteMaterial(${m.id})">删除</button>
+                    </td>
+                </tr>`;
+            });
+        }
+        $('#materialList').html(html);
+        
+        // 更新搜索结果提示
+        const total = allMaterials.length;
+        const shown = materials.length;
+        if (total > 0) {
+            $('#searchResultInfo').text(`找到 ${shown} 条记录 (共 ${total} 条)`);
+        } else {
+            $('#searchResultInfo').text('');
+        }
+    }
+    
+    // 简单的防XSS辅助函数
+    function escapeHtml(str) {
+        if (!str) return str;
+        return str.replace(/[&<>]/g, function(m) {
+            if (m === '&') return '&amp;';
+            if (m === '<') return '&lt;';
+            if (m === '>') return '&gt;';
+            return m;
+        });
+    }
+    
+    // ==================== 检索过滤逻辑 ====================
+    function filterAndRender() {
+        const keyword = $('#searchInput').val().trim().toLowerCase();
+        if (!keyword) {
+            // 无关键字时显示全部
+            renderMaterialList(allMaterials);
+            return;
+        }
+        // 模糊匹配：物料编码 / 物料名称 / 规格
+        const filtered = allMaterials.filter(m => {
+            const code = (m.material_code || '').toLowerCase();
+            const name = (m.name || '').toLowerCase();
+            const spec = (m.specification || '').toLowerCase();
+            return code.includes(keyword) || name.includes(keyword) || spec.includes(keyword);
+        });
+        renderMaterialList(filtered);
+    }
+    
+    // ==================== 加载物料数据（调用API，更新全局变量并重新渲染） ====================
+    function loadMaterials() {
+        $.get('/api/materials', function(data) {
+            allMaterials = data;              // 缓存原始数据
+            filterAndRender();               // 根据当前搜索条件重新渲染
+        }).fail(function() {
+            alert('加载物料列表失败，请检查网络或后端服务');
+        });
+    }
+    
+    // ==================== 清空表单（新增时使用） ====================
+    function clearForm() {
+        $('#materialId').val('');
+        $('#editCode').val('');
+        $('#editName').val('');
+        $('#editSpec').val('');
+        $('#editUnit').val('');
+        $('#editSafetyStock').val(0);
+        $('#editLocation').val('');
+        currentId = null;
+        $('#modalTitle').text('新增物料');
+    }
+    
+    // ==================== 编辑物料（使用全局缓存，无需额外请求） ====================
+    let currentId = null;
+    function editMaterial(id) {
+        const material = allMaterials.find(item => item.id === id);
+        if (material) {
+            $('#materialId').val(material.id);
+            $('#editCode').val(material.material_code);
+            $('#editName').val(material.name);
+            $('#editSpec').val(material.specification || '');
+            $('#editUnit').val(material.unit || '');
+            $('#editSafetyStock').val(material.safety_stock);
+            $('#editLocation').val(material.location || '');
+            currentId = id;
+            $('#modalTitle').text('编辑物料');
+            $('#materialModal').modal('show');
+        } else {
+            alert('未找到该物料数据，请刷新页面重试');
+        }
+    }
+    
+    // ==================== 保存物料（新增/编辑） ====================
+    function saveMaterial() {
+        const data = {
+            material_code: $('#editCode').val().trim(),
+            name: $('#editName').val().trim(),
+            specification: $('#editSpec').val().trim(),
+            unit: $('#editUnit').val().trim(),
+            safety_stock: parseFloat($('#editSafetyStock').val()) || 0,
+            location: $('#editLocation').val().trim()
+        };
+        if (!data.material_code || !data.name) {
+            alert('物料编码和物料名称不能为空');
+            return;
+        }
+        if (currentId) {
+            // 编辑
+            $.ajax({
+                url: `/api/material/${currentId}`,
+                method: 'PUT',
+                contentType: 'application/json',
+                data: JSON.stringify(data),
+                success: (res) => {
+                    if(res.success) {
+                        $('#materialModal').modal('hide');
+                        loadMaterials();   // 刷新列表（保留当前搜索关键词）
+                    } else alert('更新失败：' + (res.message || '未知错误'));
+                },
+                error: () => alert('请求失败，请稍后重试')
+            });
+        } else {
+            // 新增
+            $.ajax({
+                url: '/api/material',
+                method: 'POST',
+                contentType: 'application/json',
+                data: JSON.stringify(data),
+                success: (res) => {
+                    if(res.success) {
+                        $('#materialModal').modal('hide');
+                        loadMaterials();
+                    } else {
+                        alert(res.message || '新增失败');
+                    }
+                },
+                error: () => alert('新增请求失败')
+            });
+        }
+    }
+    
+    // ==================== 删除物料 ====================
+    function deleteMaterial(id) {
+        if(confirm('确定删除该物料吗？删除后库存数据也将丢失。')) {
+            $.ajax({
+                url: `/api/material/${id}`,
+                method: 'DELETE',
+                success: (res) => {
+                    if (res.success) {
+                        loadMaterials();
+                    } else {
+                        alert('删除失败：' + (res.message || '未知错误'));
+                    }
+                },
+                error: () => alert('删除请求失败')
+            });
+        }
+    }
+    
+    // ==================== 绑定检索事件 ====================
+    $(document).ready(function() {
+        // 输入实时检索
+        $('#searchInput').on('input', function() {
+            filterAndRender();
+        });
+        // 清空搜索框
+        $('#clearSearchBtn').on('click', function() {
+            $('#searchInput').val('');
+            filterAndRender();
+        });
+        // 初始加载
+        loadMaterials();
+    });
+</script>
+{% endblock %}

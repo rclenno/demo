@@ -1,0 +1,178 @@
+{% extends "base.html" %}
+{% block content %}
+<h2 class="d-flex justify-content-between align-items-center flex-wrap gap-2">
+    <span>操作日志</span>
+    <span class="fs-6 fw-normal text-muted d-flex align-items-center gap-2">
+        <span id="updateInfo">第 {{ logs.page }} / {{ logs.pages }} 页，共 {{ logs.total }} 条</span>
+        <button class="btn btn-sm btn-outline-secondary" onclick="refreshLogs()">
+            <i class="bi bi-arrow-clockwise"></i> 刷新
+        </button>
+        <div class="form-check form-switch mb-0">
+            <input class="form-check-input" type="checkbox" id="autoRefresh">
+            <label class="form-check-label" for="autoRefresh">自动刷新(30s)</label>
+        </div>
+    </span>
+</h2>
+<div class="row mb-3">
+    <div class="col-md-4">
+        <input type="text" id="material_code" class="form-control" placeholder="输入物料编码筛选日志">
+    </div>
+    <div class="col-md-2">
+        <button class="btn btn-primary" onclick="filterLogs()">筛选</button>
+    </div>
+    <div class="col-md-2">
+        <select id="per_page" class="form-select" onchange="changePerPage()">
+            <option value="50" {{ 'selected' if per_page == 50 else '' }}>每页 50 条</option>
+            <option value="100" {{ 'selected' if per_page == 100 else '' }}>每页 100 条</option>
+            <option value="200" {{ 'selected' if per_page == 200 else '' }}>每页 200 条</option>
+        </select>
+    </div>
+</div>
+<div class="table-responsive">
+    <table class="table table-striped table-bordered">
+        <thead>
+            <tr><th>时间</th><th>用户</th><th>操作</th><th>详情</th><th>IP地址</th><th>操作</th></tr>
+        </thead>
+        <tbody id="logTableBody">
+            {% for log in logs.items %}
+            <tr>
+                <td>{{ log.created_at.strftime('%Y-%m-%d %H:%M:%S') }}</td>
+                <td>{{ log.username }}</td>
+                <td>{{ log.action }}</td>
+                <td class="log-details" data-id="{{ log.id }}">{{ log.details }}</td>
+                <td>{{ log.ip_address }}</td>
+                <td>
+                    <button class="btn btn-sm btn-warning edit-log" data-id="{{ log.id }}" data-details="{{ log.details }}">编辑</button>
+                    <button class="btn btn-sm btn-danger delete-log" data-id="{{ log.id }}">删除</button>
+                </td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</div>
+<nav>
+    <ul class="pagination justify-content-center">
+        {% if logs.has_prev %}
+        <li class="page-item"><a class="page-link" href="?page={{ logs.prev_num }}&per_page={{ per_page }}{% if request.args.get('material_code') %}&material_code={{ request.args.get('material_code') }}{% endif %}">上一页</a></li>
+        {% endif %}
+        <li class="page-item disabled"><span class="page-link">第 {{ logs.page }} / {{ logs.pages }} 页</span></li>
+        {% if logs.has_next %}
+        <li class="page-item"><a class="page-link" href="?page={{ logs.next_num }}&per_page={{ per_page }}{% if request.args.get('material_code') %}&material_code={{ request.args.get('material_code') }}{% endif %}">下一页</a></li>
+        {% endif %}
+    </ul>
+</nav>
+
+<!-- 编辑日志模态框 -->
+<div class="modal fade" id="editLogModal" tabindex="-1">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title">修改日志详情</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <input type="hidden" id="editLogId">
+                <div class="mb-3">
+                    <label>详情内容</label>
+                    <textarea id="editLogDetails" class="form-control" rows="4"></textarea>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">取消</button>
+                <button type="button" class="btn btn-primary" id="saveLogBtn">保存修改</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+    $(document).ready(function() {
+        // 编辑按钮点击
+        $('.edit-log').click(function() {
+            const id = $(this).data('id');
+            const details = $(this).data('details');
+            $('#editLogId').val(id);
+            $('#editLogDetails').val(details);
+            $('#editLogModal').modal('show');
+        });
+        
+        // 保存修改
+        $('#saveLogBtn').click(function() {
+            const id = $('#editLogId').val();
+            const newDetails = $('#editLogDetails').val();
+            $.ajax({
+                url: `/api/log/${id}`,
+                type: 'PUT',
+                contentType: 'application/json',
+                data: JSON.stringify({details: newDetails}),
+                success: function(res) {
+                    if(res.success) {
+                        alert(res.message);
+                        location.reload();
+                    } else {
+                        alert(res.message);
+                    }
+                },
+                error: function() {
+                    alert('修改失败，请重试');
+                }
+            });
+        });
+        
+        // 删除按钮点击
+        $('.delete-log').click(function() {
+            if(confirm('确定删除该日志记录吗？此操作不可恢复。')) {
+                const id = $(this).data('id');
+                $.ajax({
+                    url: `/api/log/${id}`,
+                    type: 'DELETE',
+                    success: function(res) {
+                        if(res.success) {
+                            alert(res.message);
+                            location.reload();
+                        } else {
+                            alert(res.message);
+                        }
+                    },
+                    error: function() {
+                        alert('删除失败，请重试');
+                    }
+                });
+            }
+        });
+    });
+
+    function filterLogs() {
+        const code = $('#material_code').val();
+        const perPage = $('#per_page').val();
+        window.location.href = '?material_code=' + encodeURIComponent(code) + '&per_page=' + perPage;
+    }
+
+    function changePerPage() {
+        filterLogs();
+    }
+
+    // 刷新当前页，始终携带时间戳绕开浏览器/Service Worker 缓存
+    function refreshLogs() {
+        const url = new URL(window.location.href);
+        url.searchParams.set('_t', Date.now());
+        window.location.href = url.toString();
+    }
+
+    // 自动刷新开关
+    let logTimer = null;
+    $('#autoRefresh').change(function () {
+        if (this.checked) {
+            logTimer = setInterval(refreshLogs, 30000);
+        } else {
+            clearInterval(logTimer);
+            logTimer = null;
+        }
+    });
+
+    // 从浏览器前进/后退缓存恢复时重新拉取最新日志
+    window.addEventListener('pageshow', function (event) {
+        if (event.persisted) { refreshLogs(); }
+    });
+</script>
+{% endblock %}

@@ -1,0 +1,375 @@
+{% extends "base.html" %}
+{% block content %}
+<h2>批量出库</h2>
+<div class="row">
+    <div class="col-md-12">
+        <div class="card">
+            <div class="card-body">
+                <form id="batchOutboundForm">
+                    <div class="mb-3">
+                        <label for="transaction_no" class="form-label">出库单号（可为空，系统自动生成）</label>
+                        <input type="text" class="form-control" id="transaction_no" name="transaction_no" placeholder="留空则自动生成">
+                    </div>
+                    <hr>
+                    <div class="row">
+                        <div class="col-md-6">
+                            <div class="card">
+                                <div class="card-header">添加出库明细</div>
+                                <div class="card-body">
+                                    <div class="mb-3">
+                                        <label for="material_code" class="form-label">物料编码（支持扫码）</label>
+                                        <div class="input-group-scan">
+                                            <input type="text" class="form-control scanner-input" id="material_code" placeholder="扫码或输入物料编码">
+                                            <button type="button" class="btn btn-outline-primary btn-scan" data-target="material_code" title="扫码">
+                                                <i class="bi bi-qr-code-scan"></i>
+                                            </button>
+                                        </div>
+                                        <div id="materialInfo" class="form-text"></div>
+                                    </div>
+                                    <div class="mb-3">
+                                        <label for="category" class="form-label">出库类别</label>
+                                        <select class="form-select" id="category">
+                                            <option value="生产领料">生产领料</option>
+                                            <option value="销售出库">销售出库</option>
+                                            <option value="报废出库">报废出库</option>
+                                            <option value="其他出库">其他出库</option>
+                                            <option value="不良出库">不良出库</option>
+                                        </select>
+                                    </div>
+                                    <div class="mb-3">
+                                        <label for="quantity" class="form-label">数量</label>
+                                        <input type="number" step="0.01" class="form-control" id="quantity">
+                                        <div id="stockLimit" class="form-text"></div>
+                                    </div>
+                                    <div class="mb-3" id="workshopDiv">
+                                        <label for="location" class="form-label">出库车间</label>
+                                        <select class="form-select" id="location">
+                                            <option value="">请先输入物料编码</option>
+                                        </select>
+                                    </div>
+                                    <div class="mb-3">
+                                        <label for="storage_location" class="form-label">库位（货位）</label>
+                                        <input type="text" class="form-control" id="storage_location" placeholder="例如：A1">
+                                        <div id="locationHint" class="form-text"></div>
+                                    </div>
+                                    <div class="mb-3">
+                                        <label for="remark_line" class="form-label">备注</label>
+                                        <input type="text" class="form-control" id="remark_line" placeholder="单条备注">
+                                    </div>
+                                    <button type="button" class="btn btn-primary" id="addItemBtn">添加到明细列表</button>
+                                    <button type="button" class="btn btn-secondary" id="clearFormBtn">清空表单</button>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="col-md-6">
+                            <div class="card">
+                                <div class="card-header">
+                                    已添加明细
+                                    <button type="button" class="btn btn-sm btn-danger float-end" id="clearAllItemsBtn">清空全部</button>
+                                </div>
+                                <div class="card-body" style="max-height: 400px; overflow-y: auto;">
+                                    <table class="table table-sm table-bordered" id="itemsTable">
+                                        <thead>
+                                            <tr><th>物料编码</th><th>物料名称</th><th>数量</th><th>类别</th><th>车间</th><th>库位</th><th>备注</th><th>操作</th></tr>
+                                        </thead>
+                                        <tbody id="itemsBody"></tbody>
+                                    </table>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="mt-3">
+                        <button type="button" class="btn btn-danger" id="submitBatchBtn">提交出库</button>
+                        <span id="submitStatus" class="ms-3 text-muted"></span>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+    let items = [];
+    let currentStockData = null;
+    let editIndex = -1; // -1表示新增，>=0表示编辑模式
+
+    function renderItems() {
+        let html = '';
+        items.forEach((item, idx) => {
+            html += `<tr>
+                <td>${escapeHtml(item.material_code)}</td>
+                <td>${escapeHtml(item.material_name)}</td>
+                <td>${item.quantity}</td>
+                <td>${escapeHtml(item.category)}</td>
+                <td>${escapeHtml(item.location)}</td>
+                <td>${escapeHtml(item.storage_location)}</td>
+                <td>${escapeHtml(item.remark)}</td>
+                <td>
+                    <button class="btn btn-sm btn-warning" onclick="editItem(${idx})">编辑</button>
+                    <button class="btn btn-sm btn-danger" onclick="removeItem(${idx})">删除</button>
+                </td>
+            </tr>`;
+        });
+        $('#itemsBody').html(html);
+        $('#submitStatus').text(`共 ${items.length} 条明细`);
+    }
+
+    function escapeHtml(str) {
+        if (!str) return '';
+        return str.replace(/[&<>]/g, function(m) {
+            if (m === '&') return '&';
+            if (m === '<') return '<';
+            if (m === '>') return '>';
+            return m;
+        });
+    }
+
+    window.removeItem = function(idx) {
+        items.splice(idx, 1);
+        renderItems();
+    };
+
+    window.editItem = function(idx) {
+        const item = items[idx];
+        editIndex = idx;
+        $('#material_code').val(item.material_code).trigger('blur');
+        // 等物料信息加载后再设置其他字段
+        setTimeout(function() {
+            $('#category').val(item.category);
+            if (item.category !== '不良出库') {
+                $('#location').val(item.location);
+            }
+            $('#quantity').val(item.quantity);
+            $('#storage_location').val(item.storage_location);
+            $('#remark_line').val(item.remark);
+            $('#addItemBtn').text('保存修改');
+        }, 300);
+    };
+
+    function addItemToLocal(materialCode, materialName, quantity, category, location, storageLocation, remark) {
+        if (!materialCode || !materialName || isNaN(quantity) || quantity <= 0) {
+            alert('请完整填写物料编码、数量');
+            return false;
+        }
+        if (category !== '不良出库' && !location) {
+            alert('请选择出库车间');
+            return false;
+        }
+
+        const item = {
+            material_code: materialCode,
+            material_name: materialName,
+            quantity: quantity,
+            category: category,
+            location: category === '不良出库' ? '' : location,
+            storage_location: storageLocation,
+            remark: remark
+        };
+
+        if (editIndex >= 0) {
+            // 编辑模式：替换对应项
+            items[editIndex] = item;
+            editIndex = -1;
+            $('#addItemBtn').text('添加到明细列表');
+        } else {
+            items.push(item);
+        }
+
+        renderItems();
+        // 清空输入框
+        $('#material_code').val('');
+        $('#category').val('生产领料');
+        $('#quantity').val('');
+        $('#location').html('<option value="">请先输入物料编码</option>');
+        $('#storage_location').val('');
+        $('#remark_line').val('');
+        $('#materialInfo').html('');
+        $('#stockLimit').html('');
+        $('#locationHint').html('');
+        $('#material_code').focus();
+        return true;
+    }
+
+    $('#material_code').on('blur', function() {
+        const code = $(this).val().trim();
+        if (!code) return;
+        $.get(`/api/material/stock-info/${code}`)
+            .done(function(res) {
+                if (res.success) {
+                    currentStockData = res;
+                    const m = res.material;
+                    $('#materialInfo').html(`<span class="text-info">${escapeHtml(m.name)} | ${escapeHtml(m.specification)} | ${m.unit}</span>`);
+                    // 更新车间下拉
+                    updateWorkshopOptions(res);
+                    // 触发类别变更
+                    $('#category').trigger('change');
+                } else {
+                    $('#materialInfo').html(`<span class="text-danger">${res.message}</span>`);
+                    currentStockData = null;
+                }
+            })
+            .fail(() => $('#materialInfo').html('<span class="text-danger">查询物料失败</span>'));
+    });
+
+    function updateWorkshopOptions(res) {
+        const workshops = res.workshops;
+        let options = '<option value="">请选择车间</option>';
+        for (const [name, qty] of Object.entries(workshops)) {
+            options += `<option value="${name}">${name} (库存: ${qty})</option>`;
+        }
+        $('#location').html(options);
+        if (Object.keys(workshops).length > 0) {
+            const first = Object.keys(workshops)[0];
+            $('#location').val(first);
+        }
+    }
+
+    $('#category').change(function() {
+        const category = $(this).val();
+        if (category === '不良出库') {
+            $('#workshopDiv').hide();
+            $('#location').prop('required', false);
+            if (currentStockData) {
+                $('#stockLimit').html(`不良品库存: ${currentStockData.defective_qty}`);
+            }
+        } else {
+            $('#workshopDiv').show();
+            $('#location').prop('required', true);
+            if (currentStockData) {
+                updateWorkshopOptions(currentStockData);
+            }
+            if (currentStockData && !editIndex >= 0) {
+                const workshops = currentStockData.workshops;
+                let maxQty = 0;
+                for (const qty of Object.values(workshops)) {
+                    maxQty += qty;
+                }
+                $('#stockLimit').html(`所有车间良品库存合计: ${maxQty}`);
+            }
+        }
+    });
+
+    $('#addItemBtn').click(function() {
+        const materialCode = $('#material_code').val().trim();
+        const category = $('#category').val();
+        const quantity = parseFloat($('#quantity').val());
+        const location = category === '不良出库' ? '' : $('#location').val();
+        const storageLocation = $('#storage_location').val().trim();
+        const remark = $('#remark_line').val().trim();
+
+        if (!materialCode) {
+            alert('请填写物料编码');
+            $('#material_code').focus();
+            return;
+        }
+        if (isNaN(quantity) || quantity <= 0) {
+            alert('请填写有效的数量');
+            $('#quantity').focus();
+            return;
+        }
+        if (category !== '不良出库' && !location) {
+            alert('请选择出库车间');
+            return;
+        }
+
+        // 获取物料名称
+        $.get(`/api/material/${materialCode}`)
+            .done(function(res) {
+                if (res.exists) {
+                    addItemToLocal(materialCode, res.name, quantity, category, location, storageLocation, remark);
+                } else {
+                    alert('物料不存在，请先扫描有效物料编码');
+                }
+            })
+            .fail(() => alert('查询物料失败'));
+    });
+
+    $('#clearFormBtn').click(function() {
+        $('#material_code').val('');
+        $('#category').val('生产领料');
+        $('#quantity').val('');
+        $('#location').html('<option value="">请先输入物料编码</option>');
+        $('#storage_location').val('');
+        $('#remark_line').val('');
+        $('#materialInfo').html('');
+        $('#stockLimit').html('');
+        $('#locationHint').html('');
+        $('#material_code').focus();
+        if (editIndex >= 0) {
+            editIndex = -1;
+            $('#addItemBtn').text('添加到明细列表');
+        }
+    });
+
+    $('#clearAllItemsBtn').click(function() {
+        if (confirm('清空所有已添加的明细？')) {
+            items = [];
+            editIndex = -1;
+            $('#addItemBtn').text('添加到明细列表');
+            renderItems();
+        }
+    });
+
+    $('#submitBatchBtn').click(function() {
+        if (items.length === 0) {
+            alert('请至少添加一条出库明细');
+            return;
+        }
+
+        const transactionNo = $('#transaction_no').val().trim();
+        const payload = {
+            transaction_no: transactionNo,
+            items: items.map(i => ({
+                material_code: i.material_code,
+                quantity: i.quantity,
+                category: i.category,
+                location: i.location,
+                storage_location: i.storage_location,
+                remark: i.remark
+            }))
+        };
+
+        $('#submitBatchBtn').prop('disabled', true).text('提交中...');
+        $('#submitStatus').text('正在提交...');
+
+        $.ajax({
+            url: '/api/batch-outbound',
+            type: 'POST',
+            contentType: 'application/json',
+            data: JSON.stringify(payload),
+            success: function(res) {
+                if (res.success) {
+                    let msg = res.message;
+                    if (res.errors && res.errors.length > 0) {
+                        msg += '\n\n错误明细:\n' + res.errors.join('\n');
+                    }
+                    alert(msg);
+                    if (res.transaction_no) {
+                        $('#transaction_no').val(res.transaction_no);
+                    }
+                    items = [];
+                    editIndex = -1;
+                    $('#addItemBtn').text('添加到明细列表');
+                    renderItems();
+                    $('#transaction_no').val('');
+                } else {
+                    alert(res.message);
+                }
+            },
+            error: function(xhr) {
+                let errMsg = '提交失败';
+                try {
+                    const resp = JSON.parse(xhr.responseText);
+                    errMsg = resp.message || errMsg;
+                } catch(e) {}
+                alert(errMsg);
+            },
+            complete: function() {
+                $('#submitBatchBtn').prop('disabled', false).text('提交出库');
+                $('#submitStatus').text('');
+            }
+        });
+    });
+</script>
+{% include "scanner_modal.html" %}
+{% endblock %}

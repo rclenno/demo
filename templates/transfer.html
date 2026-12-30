@@ -1,0 +1,411 @@
+{% extends "base.html" %}
+{% block content %}
+<style>
+    .scanner-input { font-family: monospace; font-size: 1.2rem; }
+    .workshop-stock { background-color: #f8f9fa; border-left: 4px solid #0d6efd; }
+    .transfer-mode-switch { margin-bottom: 20px; }
+</style>
+<h2>移库操作</h2>
+
+<div class="card">
+    <div class="card-header">
+        <ul class="nav nav-tabs card-header-tabs" id="transferTab" role="tablist">
+            <li class="nav-item" role="presentation">
+                <button class="nav-link active" id="location-tab" data-bs-toggle="tab" data-bs-target="#location" type="button" role="tab">库位转移</button>
+            </li>
+            <li class="nav-item" role="presentation">
+                <button class="nav-link" id="workshop-tab" data-bs-toggle="tab" data-bs-target="#workshop" type="button" role="tab">车间调拨</button>
+            </li>
+        </ul>
+    </div>
+    <div class="card-body">
+        <div class="tab-content">
+            <!-- 库位转移 Tab -->
+            <div class="tab-pane fade show active" id="location" role="tabpanel">
+                <div class="row">
+                    <div class="col-md-6">
+                        <form id="locationTransferForm">
+                            <div class="mb-3">
+                                <label for="materialCodeLoc" class="form-label">物料编码（支持扫码）</label>
+                                <div class="input-group-scan">
+                                    <input type="text" class="form-control scanner-input" id="materialCodeLoc" placeholder="扫码或输入物料编码" autofocus>
+                                    <button type="button" class="btn btn-outline-primary btn-scan" data-target="materialCodeLoc" title="扫码">
+                                        <i class="bi bi-qr-code-scan"></i>
+                                    </button>
+                                </div>
+                                <div id="materialInfoLoc" class="form-text"></div>
+                            </div>
+                            <div class="mb-3">
+                                <label for="fromLocation" class="form-label">移出库位</label>
+                                <select class="form-select" id="fromLocation">
+                                    <option value="">请先扫描物料</option>
+                                </select>
+                            </div>
+                            <div class="mb-3">
+                                <label for="toLocation" class="form-label">移入库位</label>
+                                <div class="input-group-scan">
+                                    <input type="text" class="form-control" id="toLocation" placeholder="手动输入或扫码目标库位">
+                                    <button type="button" class="btn btn-outline-primary btn-scan" data-target="toLocation" title="扫码">
+                                        <i class="bi bi-qr-code-scan"></i>
+                                    </button>
+                                </div>
+                            </div>
+                            <div class="mb-3">
+                                <label for="quantityLoc" class="form-label">移库数量</label>
+                                <input type="number" step="0.01" class="form-control" id="quantityLoc">
+                            </div>
+                            <div class="mb-3">
+                                <label for="remarkLoc" class="form-label">备注</label>
+                                <textarea class="form-control" id="remarkLoc" rows="2"></textarea>
+                            </div>
+                            <button type="button" class="btn btn-primary" id="executeLocationTransfer">执行移库</button>
+                        </form>
+                    </div>
+                    <div class="col-md-6">
+                        <div class="card">
+                            <div class="card-header">当前库存分布</div>
+                            <div class="card-body" id="stockListLoc">
+                                <p class="text-muted">扫描物料后显示各库位库存</p>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 车间调拨 Tab -->
+            <div class="tab-pane fade" id="workshop" role="tabpanel">
+                <div class="row">
+                    <div class="col-md-6">
+                        <form id="workshopTransferForm">
+                            <div class="mb-3">
+                                <label for="materialCodeWs" class="form-label">物料编码（支持扫码）</label>
+                                <div class="input-group-scan">
+                                    <input type="text" class="form-control scanner-input" id="materialCodeWs" placeholder="扫码或输入物料编码">
+                                    <button type="button" class="btn btn-outline-primary btn-scan" data-target="materialCodeWs" title="扫码">
+                                        <i class="bi bi-qr-code-scan"></i>
+                                    </button>
+                                </div>
+                                <div id="materialInfoWs" class="form-text"></div>
+                            </div>
+                            <div class="row">
+                                <div class="col-md-6">
+                                    <label for="fromWorkshop" class="form-label">源车间</label>
+                                    <select class="form-select" id="fromWorkshop">
+                                        <option value="">请选择</option>
+                                        <option value="生箔一车间">生箔一车间</option>
+                                        <option value="生箔二车间">生箔二车间</option>
+                                        <option value="分切一车间">分切一车间</option>
+                                        <option value="分切二车间">分切二车间</option>
+                                    </select>
+                                </div>
+                                <div class="col-md-6">
+                                    <label for="toWorkshop" class="form-label">目标车间</label>
+                                    <select class="form-select" id="toWorkshop">
+                                        <option value="">请选择</option>
+                                        <option value="生箔一车间">生箔一车间</option>
+                                        <option value="生箔二车间">生箔二车间</option>
+                                        <option value="分切一车间">分切一车间</option>
+                                        <option value="分切二车间">分切二车间</option>
+                                    </select>
+                                </div>
+                            </div>
+                            <div class="mb-3">
+                                <label for="quantityWs" class="form-label">调拨数量</label>
+                                <input type="number" step="0.01" class="form-control" id="quantityWs">
+                            </div>
+                            <div class="mb-3">
+                                <label for="remarkWs" class="form-label">备注</label>
+                                <textarea class="form-control" id="remarkWs" rows="2"></textarea>
+                            </div>
+                            <div id="workshopStockInfo" class="alert alert-info d-none"></div>
+                            <button type="button" class="btn btn-primary" id="executeWorkshopTransfer">执行调拨</button>
+                        </form>
+                    </div>
+                    <div class="col-md-6">
+                        <div class="card">
+                            <div class="card-header">车间库存信息</div>
+                            <div class="card-body" id="stockListWs">
+                                <p class="text-muted">扫描物料后显示各车间库存</p>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+    // 全局变量
+    let currentMaterialLoc = null;
+    let currentLocations = [];
+    let currentMaterialWs = null;
+    let currentWorkshopStock = null;  // 改为 null，更安全
+    let isTransferring = false;       // 防重复提交
+
+    // ==================== 库位转移逻辑 ====================
+    $('#materialCodeLoc').on('blur', function() {
+        const code = $(this).val().trim();
+        if(!code) {
+            resetLocationForm();
+            return;
+        }
+        // 重置状态
+        currentMaterialLoc = null;
+        currentLocations = [];
+        $('#materialInfoLoc').html('<span class="text-muted">查询中...</span>');
+
+        $.get(`/api/transfer/query/${code}`)
+            .done(res => {
+                if(res.success) {
+                    currentMaterialLoc = res.material;
+                    currentLocations = res.locations;
+                    $('#materialInfoLoc').html(`${res.material.name} | ${res.material.specification || '-'}`);
+                    let options = '<option value="">请选择移出库位</option>';
+                    currentLocations.forEach(loc => {
+                        options += `<option value="${loc.name}">${loc.name} (库存: ${loc.net})</option>`;
+                    });
+                    $('#fromLocation').html(options);
+
+                    let stockHtml = '<table class="table table-sm table-bordered"><thead><tr><th>库位</th><th>净库存</th></tr></thead><tbody>';
+                    
+                    if(currentLocations.length > 0) {
+                        currentLocations.forEach(loc => {
+                            stockHtml += `<tr><td>${loc.name}</td><td>${loc.net}</td></tr>`;
+                        });
+                    } else {
+                        stockHtml += '<tr><td colspan="2" class="text-muted">该物料暂无库位库存</td></tr>';
+                    }
+                    stockHtml += '</tbody></table>';
+                    $('#stockListLoc').html(stockHtml);
+                } else {
+                    resetLocationForm();
+                    $('#materialInfoLoc').html(`<span class="text-danger">${res.message}</span>`);
+                    $('#stockListLoc').html('<p class="text-muted">物料不存在或无库存</p>');
+                }
+            })
+            .fail(() => {
+                resetLocationForm();
+                alert('查询失败，请检查网络');
+            });
+    });
+
+    function resetLocationForm() {
+        currentMaterialLoc = null;
+        currentLocations = [];
+        $('#materialInfoLoc').html('');
+        $('#fromLocation').html('<option value="">请先扫描物料</option>');
+        $('#stockListLoc').html('<p class="text-muted">扫描物料后显示各库位库存</p>');
+    }
+
+$('#executeLocationTransfer').click(function() {
+    if (isTransferring) {
+        alert('移库中，请稍后...');
+        return;
+    }
+
+    const materialCode = $('#materialCodeLoc').val().trim();
+    const fromLocation = $('#fromLocation').val();
+    const toLocation = $('#toLocation').val().trim();
+    const quantity = parseFloat($('#quantityLoc').val());
+    const remark = $('#remarkLoc').val();
+
+    // 基础校验
+    if (!materialCode) { alert('请扫描物料编码'); return; }
+    if (!fromLocation) { alert('请选择移出库位'); return; }
+    if (!toLocation) { alert('请输入移入库位'); return; }
+    if (isNaN(quantity) || quantity <= 0) { alert('请输入有效的移库数量（大于0）'); return; }
+
+    // 实时库存校验（使用查询参数，避免路径特殊字符问题）
+    $.get('/api/check-stock', { material_code: materialCode, storage_location: fromLocation })
+        .done(function(res) {
+            if (!res.success) {
+                alert('库存查询失败：' + (res.message || '未知错误'));
+                return;
+            }
+            const currentStock = res.net_qty;
+            if (currentStock < quantity) {
+                alert(`移出库位 ${fromLocation} 实时库存不足！\n当前库存: ${currentStock}\n需要数量: ${quantity}`);
+                return;
+            }
+
+            // 执行移库
+            isTransferring = true;
+            $('#executeLocationTransfer').prop('disabled', true).text('移库中...');
+            $.ajax({
+                url: '/api/transfer/execute',
+                type: 'POST',
+                contentType: 'application/json',
+                data: JSON.stringify({
+                    transfer_type: 'location',
+                    material_code: materialCode,
+                    from_location: fromLocation,
+                    to_location: toLocation,
+                    quantity: quantity,
+                    remark: remark
+                }),
+                success: function(res) {
+                    if (res.success) {
+                        alert(`移库成功！单号: ${res.transfer_no}`);
+                        $('#materialCodeLoc').val('').trigger('blur');
+                        $('#toLocation').val('');
+                        $('#quantityLoc').val('');
+                        $('#remarkLoc').val('');
+                    } else {
+                        alert(res.message);
+                    }
+                },
+                error: function() {
+                    alert('移库失败，请检查网络');
+                },
+                complete: function() {
+                    isTransferring = false;
+                    $('#executeLocationTransfer').prop('disabled', false).text('执行移库');
+                    // 无论成功失败，都刷新库存显示并清空数量
+                    $('#materialCodeLoc').trigger('blur');
+                    $('#toLocation').val('');
+                    $('#quantityLoc').val('');
+                    $('#remarkLoc').val('');
+                }
+            });
+        })
+        .fail(function(xhr) {
+            alert('实时库存查询失败，请重试（检查后端是否已添加 /api/check-stock 接口并重启服务）');
+            console.error(xhr);
+        });
+});
+
+    // ==================== 车间调拨逻辑 ====================
+    $('#materialCodeWs').on('blur', function() {
+        const code = $(this).val().trim();
+        if(!code) {
+            resetWorkshopForm();
+            return;
+        }
+        // 重置
+        currentMaterialWs = null;
+        currentWorkshopStock = null;
+        $('#materialInfoWs').html('<span class="text-muted">查询中...</span>');
+        $('#stockListWs').html('<p class="text-muted">正在加载...</p>');
+
+        $.get(`/api/material/${code}`)
+            .done(res => {
+                if(res.exists) {
+                    currentMaterialWs = res;
+                    $('#materialInfoWs').html(`${res.name} | ${res.specification || '-'}`);
+                    // 获取车间库存
+                    $.get(`/api/material/workshop-stock/${code}`)
+                        .done(stock => {
+                            currentWorkshopStock = stock;
+                            let html = '<table class="table table-sm table-bordered"><thead><tr><th>车间</th><th>库存</th></tr></thead><tbody>';
+                            html += `<tr><td>生箔一车间</td><td>${stock.sf1_qty}</td></tr>`;
+                            html += `<tr><td>生箔二车间</td><td>${stock.sf2_qty}</td></tr>`;
+                            html += `<tr><td>分切一车间</td><td>${stock.fq1_qty}</td></tr>`;
+                            html += `<tr><td>分切二车间</td><td>${stock.fq2_qty}</td></tr>`;
+                            html += '</tbody></table>';
+                            $('#stockListWs').html(html);
+                        })
+                        .fail(() => {
+                            alert('获取车间库存失败');
+                            $('#stockListWs').html('<p class="text-danger">获取车间库存失败</p>');
+                        });
+                } else {
+                    resetWorkshopForm();
+                    $('#materialInfoWs').html('<span class="text-danger">物料不存在</span>');
+                    $('#stockListWs').html('<p class="text-muted">物料不存在</p>');
+                }
+            })
+            .fail(() => {
+                resetWorkshopForm();
+                alert('查询物料失败，请检查网络');
+        });
+    });
+    function resetWorkshopForm() {
+        currentMaterialWs = null;
+        currentWorkshopStock = null;
+        $('#materialInfoWs').html('');
+        $('#stockListWs').html('<p class="text-muted">扫描物料后显示各车间库存</p>');
+    }
+
+    // $('#fromWorkshop, #toWorkshop').change(function() {
+    //     const from = $('#fromWorkshop').val();
+    //     const to = $('#toWorkshop').val();
+    //     if(from && to && from === to) {
+    //         alert('源车间和目标车间不能相同');
+    //         $(this).val('');
+    //     }
+    // });
+
+    $('#executeWorkshopTransfer').click(function() {
+        if(isTransferring) return;
+
+        const materialCode = $('#materialCodeWs').val().trim();
+        const fromWorkshop = $('#fromWorkshop').val();
+        const toWorkshop = $('#toWorkshop').val();
+        const quantity = parseFloat($('#quantityWs').val());
+        const remark = $('#remarkWs').val();
+
+        if(!materialCode) { alert('请扫描物料编码'); return; }
+        if(!currentMaterialWs || !currentWorkshopStock) { alert('请先扫描物料并确认库存信息已加载'); return; }
+        if(!fromWorkshop) { alert('请选择源车间'); return; }
+        if(!toWorkshop) { alert('请选择目标车间'); return; }
+        if(isNaN(quantity) || quantity <= 0) { alert('请输入有效的调拨数量'); return; }
+        if(fromWorkshop === toWorkshop) { alert('源车间和目标车间不能相同'); return; }
+
+        // 检查源车间库存
+        let fromStock = 0;
+        switch(fromWorkshop) {
+            case '生箔一车间': fromStock = currentWorkshopStock.sf1_qty; break;
+            case '生箔二车间': fromStock = currentWorkshopStock.sf2_qty; break;
+            case '分切一车间': fromStock = currentWorkshopStock.fq1_qty; break;
+            case '分切二车间': fromStock = currentWorkshopStock.fq2_qty; break;
+            default: alert('无效的源车间'); return;
+        }
+
+        if(fromStock < quantity) {
+            alert(`源车间 ${fromWorkshop} 库存不足，当前库存: ${fromStock}`);
+            return;
+        }
+        isTransferring = true;
+        $(this).prop('disabled', true).text('调拨中...');
+
+        $.ajax({
+            url: '/api/transfer/execute',
+            type: 'POST',
+            contentType: 'application/json',
+            data: JSON.stringify({
+                transfer_type: 'workshop',
+                material_code: materialCode,
+                from_workshop: fromWorkshop,
+                to_workshop: toWorkshop,
+                quantity: quantity,
+                remark: remark
+            }),
+            success: function(res) {
+                if(res.success) {
+                    alert(res.message || '调拨成功');
+                    // 清空表单并刷新
+                    $('#materialCodeWs').val('').trigger('blur');
+                    $('#fromWorkshop').val('');
+                    $('#toWorkshop').val('');
+                    $('#quantityWs').val('');
+                    $('#remarkWs').val('');
+                    $('#workshopStockInfo').addClass('d-none');
+                } else {
+                    alert(res.message || '调拨失败');
+                }
+            },
+            error: () => alert('调拨失败，请检查网络')
+        });
+    });
+
+    // 激活第一个Tab的自动聚焦
+    $('#location-tab').on('shown.bs.tab', function() {
+        $('#materialCodeLoc').focus();
+    });
+    $('#workshop-tab').on('shown.bs.tab', function() {
+        $('#materialCodeWs').focus();
+    });
+</script>
+{% include "scanner_modal.html" %}
+{% endblock %}

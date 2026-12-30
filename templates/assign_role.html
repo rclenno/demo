@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="container mt-4">
+    <h2>分配角色 - {{ user.username }}</h2>
+    <form method="POST">
+        <div class="card">
+            <div class="card-body">
+                {% for role in roles %}
+                <div class="form-check">
+                    <input class="form-check-input" type="checkbox" name="roles" value="{{ role.id }}" id="role_{{ role.id }}"
+                        {% if role.id in user_role_ids %}checked{% endif %}>
+                    <label class="form-check-label" for="role_{{ role.id }}">
+                        <strong>{{ role.name }}</strong> - {{ role.description }}
+                    </label>
+                </div>
+                {% endfor %}
+            </div>
+        </div>
+        <div class="mt-3">
+            <button type="submit" class="btn btn-primary">保存角色分配</button>
+            <a href="{{ url_for('user_manage') }}" class="btn btn-secondary">取消</a>
+        </div>
+    </form>
+</div>
+{% endblock %}

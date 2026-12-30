@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+{% block content %}
+<h2>生成盘点单</h2>
+<div class="row">
+    <div class="col-md-6">
+        <div class="card">
+            <div class="card-header">选择盘点类型</div>
+            <div class="card-body">
+                <form method="POST">
+                    <div class="mb-3">
+                        <label class="form-label">盘点类型</label>
+                        <select class="form-select" name="check_type" required>
+                            <option value="full">全部盘点（所有物料）</option>
+                            <option value="spot">抽盘（当天有出入库物料+随机10种）</option>
+                        </select>
+                    </div>
+                    <button type="submit" class="btn btn-primary">生成盘点单</button>
+                </form>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-6">
+        <div class="card">
+            <div class="card-header">进行中的盘点单</div>
+            <div class="card-body">
+                <ul>
+                    {% for check in pending_checks %}
+                    <li>
+                        <a href="{{ url_for('do_check', check_id=check.id) }}">{{ check.check_no }} ({{ check.check_type }})</a>
+                        - 创建于 {{ check.created_at.strftime('%Y-%m-%d %H:%M') }}
+                    </li>
+                    {% else %}
+                    <li>暂无进行中的盘点单</li>
+                    {% endfor %}
+                </ul>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}

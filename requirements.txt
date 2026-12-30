@@ -1,0 +1,18 @@
+# 仓库管理系统依赖
+# 安装：pip install -r requirements.txt
+# 已在 Python 3.12 / 3.13 + Flask 3.0 / 2.3 组合下验证
+Flask>=2.3.3,<3.1
+Werkzeug>=2.3.7,<3.1
+Flask-SQLAlchemy>=3.0.5,<3.2
+SQLAlchemy>=2.0.16,<2.1
+openpyxl>=3.1.5,<4.0
+python-dateutil>=2.8.2,<3.0
+
+# Excel 导入导出：应用启动即 import pandas，属于必需依赖
+pandas>=2.0.0,<3.0
+
+# WSGI 生产服务器（Docker / GitHub Actions / 自有服务器使用）
+gunicorn>=21.2.0,<24.0
+
+# 可选：常驻定时调度器。仅当 ENABLE_BACKUP_SCHEDULER=1 时才需要。
+# APScheduler>=3.10.0,<4.0

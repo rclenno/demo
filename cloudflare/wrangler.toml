@@ -1,0 +1,7 @@
+name = "warehouse-daily-backup"
+main = "cron-worker.js"
+compatibility_date = "2026-01-01"
+
+# UTC 18:00 = 北京时间次日 02:00，与项目原有每日备份时间一致
+[triggers]
+crons = ["0 18 * * *"]

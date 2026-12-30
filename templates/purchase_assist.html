@@ -1,0 +1,143 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="container-fluid">
+    <div class="d-flex justify-content-between align-items-center mb-3">
+        <h3><i class="bi bi-cart-plus"></i> 采购辅助</h3>
+        <div class="d-flex gap-2">
+            <button class="btn btn-success btn-sm" onclick="exportExcel()">
+                <i class="bi bi-file-earmark-excel"></i> 导出Excel
+            </button>
+            <button class="btn btn-outline-primary btn-sm" onclick="location.reload()">
+                <i class="bi bi-arrow-clockwise"></i> 刷新数据
+            </button>
+        </div>
+    </div>
+    
+    <div class="card">
+        <div class="card-header d-flex justify-content-between align-items-center">
+            <span>物料采购建议表</span>
+            <div class="d-flex gap-2">
+                <input type="text" id="searchInput" class="form-control form-control-sm" style="width:200px;" placeholder="搜索物料编码/名称..." onkeyup="filterTable()">
+            </div>
+        </div>
+        <div class="card-body" style="max-height: 75vh; overflow-y: auto;">
+            <table class="table table-hover table-bordered table-striped" id="purchaseTable">
+                <thead class="table-light" style="position: sticky; top: 0; z-index: 1;">
+                    <tr>
+                        <th rowspan="2" class="align-middle text-center">序号</th>
+                        <th rowspan="2" class="align-middle text-center">物料编码</th>
+                        <th rowspan="2" class="align-middle text-center">物料名称</th>
+                        <th rowspan="2" class="align-middle text-center">规格</th>
+                        <th rowspan="2" class="align-middle text-center">单位</th>
+                        <th rowspan="2" class="align-middle text-center">总库存</th>
+                        <th rowspan="2" class="align-middle text-center">可用库存</th>
+                        <th colspan="2" class="text-center bg-info bg-opacity-10">两月用量</th>
+                        <th rowspan="2" class="align-middle text-center">平均用量</th>
+                        <th colspan="4" class="text-center bg-light">上月车间用量</th>
+                        <th rowspan="2" class="align-middle text-center">预购量</th>
+                    </tr>
+                    <tr class="bg-info bg-opacity-10">
+                        <th class="text-center">上上月</th>
+                        <th class="text-center">上月</th>
+                        <th class="text-center bg-light">生箔一</th>
+                        <th class="text-center bg-light">生箔二</th>
+                        <th class="text-center bg-light">分切一</th>
+                        <th class="text-center bg-light">分切二</th>
+                    </tr>
+                </thead>
+                <tbody id="purchaseTableBody">
+                    <tr>
+                        <td colspan="16" class="text-center text-muted py-4">
+                            <div class="spinner-border text-primary" role="status">
+                                <span class="visually-hidden">加载中...</span>
+                            </div>
+                            <br>数据加载中...
+                        </td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+<script>
+let allData = [];
+
+$(document).ready(function() {
+    loadData();
+});
+
+function loadData() {
+    $.get('/api/purchase-assist')
+        .done(function(data) {
+            allData = data;
+            renderTable(data);
+        })
+        .fail(function() {
+            $('#purchaseTableBody').html(`
+                <tr>
+                    <td colspan="16" class="text-center text-danger py-4">
+                        <i class="bi bi-exclamation-triangle"></i> 数据加载失败
+                    </td>
+                </tr>
+            `);
+        });
+}
+
+function renderTable(data) {
+    if (!data || data.length === 0) {
+        $('#purchaseTableBody').html(`
+            <tr>
+                <td colspan="16" class="text-center text-muted py-4">暂无物料数据</td>
+            </tr>
+        `);
+        return;
+    }
+    
+    let html = '';
+    data.forEach(function(item, index) {
+        // 预购量>0时高亮显示
+        let prePurchaseClass = item.pre_purchase > 0 ? 'text-danger fw-bold' : 'text-muted';
+        
+        html += `
+            <tr>
+                <td>${index + 1}</td>
+                <td>${item.material_code}</td>
+                <td>${item.name}</td>
+                <td>${item.specification}</td>
+                <td>${item.unit}</td>
+                <td class="text-end">${item.total_qty}</td>
+                <td class="text-end">${item.available_qty}</td>
+                <td class="text-end">${item.prev_month_usage}</td>
+                <td class="text-end">${item.last_month_usage}</td>
+                <td class="text-end fw-bold">${item.avg_usage}</td>
+                <td class="text-end">${item.sf1_usage}</td>
+                <td class="text-end">${item.sf2_usage}</td>
+                <td class="text-end">${item.fq1_usage}</td>
+                <td class="text-end">${item.fq2_usage}</td>
+                <td class="text-end ${prePurchaseClass}">${item.pre_purchase}</td>
+            </tr>
+        `;
+    });
+    $('#purchaseTableBody').html(html);
+}
+
+function exportExcel() {
+    window.open('/api/purchase-assist/export', '_blank');
+}
+
+function filterTable() {
+    var keyword = $('#searchInput').val().toLowerCase();
+    if (!keyword) {
+        renderTable(allData);
+        return;
+    }
+    var filtered = allData.filter(function(item) {
+        return (item.material_code && item.material_code.toLowerCase().includes(keyword)) ||
+               (item.name && item.name.toLowerCase().includes(keyword)) ||
+               (item.specification && item.specification.toLowerCase().includes(keyword));
+    });
+    renderTable(filtered);
+}
+</script>
+{% endblock %}

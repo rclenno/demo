@@ -1,0 +1,230 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="container-fluid px-2 px-md-4">
+    <div class="card">
+        <div class="card-header bg-white">
+            <h4 class="mb-0"><i class="bi bi-arrow-left-right"></i> 质量转换</h4>
+            <small class="text-muted">良品↔不良品转换，支持指定车间（转换记录不参与出入库统计）</small>
+        </div>
+        <div class="card-body">
+            <div class="row">
+                <div class="col-md-6">
+                    <div class="mb-3">
+                        <label class="form-label">物料编码 / 名称</label>
+                        <div class="input-group">
+                            <input type="text" class="form-control" id="materialSearch" placeholder="输入物料编码或名称">
+                            <button class="btn btn-outline-secondary" type="button" id="searchBtn">查询</button>
+                        </div>
+                        <div id="materialSelectDiv" class="mt-2" style="display:none;">
+                            <select class="form-select" id="materialSelect">
+                                <option value="">请选择物料</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div id="materialInfo" style="display:none;">
+                        <div class="alert alert-light border">
+                            <h6 id="materialName"></h6>
+                            <p class="mb-1">编码：<span id="materialCode"></span> | 规格：<span id="materialSpec"></span> | 单位：<span id="materialUnit"></span></p>
+                            <hr>
+                            <div class="row">
+                                <div class="col-6">
+                                    <strong>良品库存：</strong>
+                                    <span id="availableQty">0</span><br>
+                                    <small class="text-muted" id="workshopAvailableDetail"></small>
+                                </div>
+                                <div class="col-6">
+                                    <strong>不良品库存：</strong>
+                                    <span id="defectiveQty">0</span>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-md-6">
+                    <div class="mb-3">
+                        <label class="form-label">转换方向</label>
+                        <div class="form-check">
+                            <input class="form-check-input" type="radio" name="transfer_type" id="goodToDefective" value="good_to_defective" checked>
+                            <label class="form-check-label" for="goodToDefective">
+                                良品 → 不良品
+                            </label>
+                        </div>
+                        <div class="form-check">
+                            <input class="form-check-input" type="radio" name="transfer_type" id="defectiveToGood" value="defective_to_good">
+                            <label class="form-check-label" for="defectiveToGood">
+                                不良品 → 良品
+                            </label>
+                        </div>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label">车间 <span class="text-muted">（选填，如不选则操作总可用良品库存）</span></label>
+                        <select class="form-select" id="location">
+                            <option value="">不指定车间</option>
+                            <option value="生箔一车间">生箔一车间</option>
+                            <option value="生箔二车间">生箔二车间</option>
+                            <option value="分切一车间">分切一车间</option>
+                            <option value="分切二车间">分切二车间</option>
+                        </select>
+                        <div class="form-text">选择车间后，转换将针对该车间的良品库存进行操作（不良品入库/出库不受车间影响）。</div>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label">转换数量</label>
+                        <input type="number" class="form-control" id="quantity" step="0.01" placeholder="请输入数量">
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label">备注</label>
+                        <textarea class="form-control" id="remark" rows="2" placeholder="选填"></textarea>
+                    </div>
+                    <button class="btn btn-primary w-100" id="transferBtn" disabled>执行转换</button>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+    let currentMaterial = null;   // 存储当前选中的物料对象
+
+    // 搜索物料（模糊查询）
+    function searchMaterial() {
+        const keyword = $('#materialSearch').val().trim();
+        if (!keyword) {
+            alert('请输入物料编码或名称');
+            return;
+        }
+        $.get('/api/materials', function(materials) {
+            const matched = materials.filter(m => 
+                m.material_code.includes(keyword) || m.name.includes(keyword)
+            );
+            if (matched.length === 0) {
+                alert('未找到匹配的物料');
+                $('#materialSelectDiv').hide();
+                $('#materialInfo').hide();
+                return;
+            }
+            const select = $('#materialSelect');
+            select.empty().append('<option value="">请选择物料</option>');
+            matched.forEach(m => {
+                select.append(`<option value="${m.material_code}" data-name="${m.name}" data-spec="${m.specification}" data-unit="${m.unit}">${m.material_code} - ${m.name}</option>`);
+            });
+            $('#materialSelectDiv').show();
+        });
+    }
+
+    // 选中物料后加载库存详情
+    function loadMaterialDetail(materialCode) {
+        $.get(`/api/material/stock-info/${materialCode}`, function(res) {
+            if (res.success) {
+                currentMaterial = res.material;
+                $('#materialName').text(currentMaterial.name);
+                $('#materialCode').text(currentMaterial.code);
+                $('#materialSpec').text(currentMaterial.specification || '-');
+                $('#materialUnit').text(currentMaterial.unit || '-');
+                $('#availableQty').text(res.workshops ? Object.values(res.workshops).reduce((a,b)=>a+b,0) : res.material.available_qty);
+                $('#defectiveQty').text(res.defective_qty);
+                
+                // 展示各车间良品库存详情
+                let workshopHtml = '';
+                if (res.workshops) {
+                    for (const [ws, qty] of Object.entries(res.workshops)) {
+                        workshopHtml += `<span class="badge bg-secondary me-1">${ws}:${qty}</span>`;
+                    }
+                }
+                $('#workshopAvailableDetail').html(workshopHtml || '无车间库存数据');
+                
+                $('#materialInfo').show();
+                $('#transferBtn').prop('disabled', false);
+            } else {
+                alert('物料不存在或无库存数据');
+            }
+        });
+    }
+
+    // 执行质量转换
+    function doTransfer() {
+        if (!currentMaterial) {
+            alert('请先选择物料');
+            return;
+        }
+        const transferType = $('input[name="transfer_type"]:checked').val();
+        const quantity = parseFloat($('#quantity').val());
+        const location = $('#location').val();
+        const remark = $('#remark').val();
+
+        if (isNaN(quantity) || quantity <= 0) {
+            alert('请输入有效的数量（大于0）');
+            return;
+        }
+
+        // 简单前端校验：根据方向和所选车间检查库存是否充足（实际以后端为准）
+        // 此校验仅提升体验，后端依然会严格检查
+        const available = parseInt($('#availableQty').text()) || 0;
+        const defective = parseInt($('#defectiveQty').text()) || 0;
+        if (transferType === 'good_to_defective') {
+            if (location && $('#workshopAvailableDetail').text().includes(location)) {
+                // 需要实时查询该车间库存，这里简化，信任后端校验
+            } else if (!location && available < quantity) {
+                alert(`良品总库存不足，当前良品库存：${available}`);
+                return;
+            }
+        } else {
+            if (defective < quantity) {
+                alert(`不良品库存不足，当前不良品库存：${defective}`);
+                return;
+            }
+        }
+
+        const data = {
+            material_code: currentMaterial.code,
+            transfer_type: transferType,
+            quantity: quantity,
+            location: location,
+            remark: remark
+        };
+
+        $('#transferBtn').prop('disabled', true).html('<span class="spinner-border spinner-border-sm"></span> 处理中...');
+        $.ajax({
+            url: '/api/quality-transfer',
+            method: 'POST',
+            contentType: 'application/json',
+            data: JSON.stringify(data),
+            success: function(res) {
+                if (res.success) {
+                    alert(res.message);
+                    // 刷新当前物料库存
+                    loadMaterialDetail(currentMaterial.code);
+                    $('#quantity').val('');
+                    $('#remark').val('');
+                } else {
+                    alert(res.message);
+                }
+            },
+            error: function(xhr) {
+                alert('请求失败：' + (xhr.responseJSON?.message || xhr.statusText));
+            },
+            complete: function() {
+                $('#transferBtn').prop('disabled', false).text('执行转换');
+            }
+        });
+    }
+
+    $(document).ready(function() {
+        $('#searchBtn').click(searchMaterial);
+        $('#materialSelect').change(function() {
+            const code = $(this).val();
+            if (code) {
+                loadMaterialDetail(code);
+            } else {
+                $('#materialInfo').hide();
+                currentMaterial = null;
+                $('#transferBtn').prop('disabled', true);
+            }
+        });
+        $('#transferBtn').click(doTransfer);
+        // 回车搜索
+        $('#materialSearch').keypress(function(e) {
+            if (e.which === 13) searchMaterial();
+        });
+    });
+</script>
+{% endblock %}

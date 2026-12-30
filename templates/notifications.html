@@ -1,0 +1,466 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
+    <h2 class="mb-0">消息中心 <span class="badge bg-danger" id="pageUnread">{{ unread_count }}</span></h2>
+    <div class="d-flex gap-2 flex-wrap">
+        {% if session.role == 'admin' %}
+        <button type="button" class="btn btn-sm btn-primary" onclick="openEditor()">+ 新建消息</button>
+        <button type="button" class="btn btn-sm btn-success" onclick="dispatchSelected()">外发所选</button>
+        <button type="button" class="btn btn-sm btn-outline-success" onclick="dispatchPending()">外发待发 (<span id="pendingCount">{{ pending_count }}</span>)</button>
+        <button type="button" class="btn btn-sm btn-outline-danger" onclick="deleteSelected()">删除所选</button>
+        {% endif %}
+        <button type="button" class="btn btn-sm btn-outline-primary" id="desktopBtn" onclick="enableDesktop()">开启桌面提醒</button>
+        <button type="button" class="btn btn-sm btn-outline-secondary" onclick="markAll()">全部标为已读</button>
+    </div>
+</div>
+
+{% if session.role == 'admin' %}
+<div id="dispatchResult" class="mb-3"></div>
+{% endif %}
+
+<div class="card">
+    <div class="list-group list-group-flush" id="notifList">
+        {% for n in notifications %}
+        <div class="list-group-item d-flex justify-content-between align-items-start {% if not n.is_read %}list-group-item-light{% endif %}" id="notif-{{ n.id }}">
+            {% if session.role == 'admin' %}
+            <div class="form-check me-2 mt-1">
+                <input class="form-check-input notif-check" type="checkbox" value="{{ n.id }}" aria-label="选择消息">
+            </div>
+            {% endif %}
+            <div class="me-3 flex-grow-1">
+                <div class="fw-bold">
+                    {% if n.level == 'empty' %}<span class="badge bg-danger">已用完</span>
+                    {% elif n.level == 'low' %}<span class="badge bg-warning text-dark">不足10pcs</span>
+                    {% else %}<span class="badge bg-info text-dark">通知</span>{% endif %}
+                    <span class="notif-title">{{ n.title }}</span>
+                    {% if not n.is_read %}<span class="badge bg-primary ms-1">未读</span>{% endif %}
+                    {% if n.updated_at %}<span class="badge bg-secondary ms-1" title="最后修改时间">已修改</span>{% endif %}
+                    {% if session.role == 'admin' %}
+                        {% if n.dispatch_status == 'sent' %}<span class="badge bg-success ms-1">已外发</span>
+                        {% elif n.dispatch_status == 'partial' %}<span class="badge bg-warning text-dark ms-1">部分外发</span>
+                        {% elif n.dispatch_status == 'failed' %}<span class="badge bg-danger ms-1">外发失败</span>
+                        {% elif n.dispatch_status == 'pending' %}<span class="badge bg-info text-dark ms-1">待外发</span>{% endif %}
+                    {% endif %}
+                </div>
+                <div class="mt-1 notif-content">{{ n.content }}</div>
+                <div class="text-muted small mt-1">
+                    {{ n.created_at.strftime('%Y-%m-%d %H:%M:%S') if n.created_at else '' }}
+                    {% if n.updated_at %} · 修改于 {{ n.updated_at.strftime('%Y-%m-%d %H:%M:%S') }}{% endif %}
+                </div>
+                {% if session.role == 'admin' and n.last_dispatch_error %}
+                <div class="small text-danger mt-1">外发失败原因：{{ n.last_dispatch_error }}</div>
+                {% endif %}
+            </div>
+            <div class="d-flex gap-1 flex-shrink-0">
+                {% if not n.is_read %}
+                <button class="btn btn-sm btn-outline-secondary" onclick="markRead({{ n.id }})">标为已读</button>
+                {% endif %}
+                {% if session.role == 'admin' %}
+                <button class="btn btn-sm btn-outline-success" onclick="dispatchByIds([{{ n.id }}])">外发</button>
+                <button class="btn btn-sm btn-outline-primary" onclick="openEditor({{ n.id }})">编辑</button>
+                <button class="btn btn-sm btn-outline-danger" onclick="deleteOne({{ n.id }})">删除</button>
+                {% endif %}
+            </div>
+        </div>
+        {% else %}
+        <div class="list-group-item text-center text-muted py-5">暂无消息</div>
+        {% endfor %}
+    </div>
+</div>
+
+{% if total_pages > 1 %}
+<nav class="mt-3">
+    <ul class="pagination pagination-sm">
+        {% for p in range(1, total_pages + 1) %}
+        <li class="page-item {% if p == page %}active{% endif %}">
+            <a class="page-link" href="{{ url_for('notifications', page=p) }}">{{ p }}</a>
+        </li>
+        {% endfor %}
+    </ul>
+</nav>
+{% endif %}
+
+{% if session.role == 'admin' %}
+<div class="card mt-4">
+    <div class="card-header fw-bold">外发配置与发送记录</div>
+    <div class="card-body">
+        <div class="row g-3 align-items-end">
+            <div class="col-md-4">
+                <label class="form-label small mb-1">启用消息外发</label>
+                <div class="form-check">
+                    <input class="form-check-input" type="checkbox" id="outboundEnabled" {% if dispatch_config.enabled %}checked{% endif %}>
+                    <label class="form-check-label small" for="outboundEnabled">允许将消息推送到外部通道</label>
+                </div>
+            </div>
+            <div class="col-md-4">
+                <label class="form-label small mb-1">新建消息后自动外发</label>
+                <div class="form-check">
+                    <input class="form-check-input" type="checkbox" id="outboundAuto" {% if dispatch_config.auto_dispatch %}checked{% endif %}>
+                    <label class="form-check-label small" for="outboundAuto">自动外发新发布消息</label>
+                </div>
+            </div>
+            <div class="col-md-4 text-md-end">
+                <button type="button" class="btn btn-sm btn-outline-primary" onclick="loadDispatchSettings()">刷新配置</button>
+            </div>
+        </div>
+        <div class="mt-3">
+            <label class="form-label small mb-1">外发通道（可多选；留空表示沿用消息推送设置中的外部通道）</label>
+            <div class="d-flex flex-wrap gap-3">
+                {% for key, label in dispatch_config.channel_options %}
+                <div class="form-check form-check-inline">
+                    <input class="form-check-input outbound-channel" type="checkbox" value="{{ key }}"
+                           {% if key in dispatch_config.channels %}checked{% endif %} id="outCh{{ key }}">
+                    <label class="form-check-label small" for="outCh{{ key }}">{{ label }}
+                        {% if dispatch_config.channel_status[key] and dispatch_config.channel_status[key].ready %}
+                        <span class="badge bg-success">就绪</span>
+                        {% elif key != 'custom_webhook' %}
+                        <span class="badge bg-secondary">未配置</span>
+                        {% endif %}
+                    </label>
+                </div>
+                {% endfor %}
+            </div>
+        </div>
+        <div class="row g-2 mt-2 align-items-end">
+            <div class="col-md-8">
+                <label for="outboundWebhookUrl" class="form-label small mb-1">自定义外发入口 URL</label>
+                <input type="text" class="form-control form-control-sm" id="outboundWebhookUrl"
+                       placeholder="https://example.com/hooks/warehouse（留空则保持当前配置）"
+                       value="{{ dispatch_config.webhook_url }}">
+                <div class="form-text small">
+                    签名密钥仅通过环境变量 OUTBOUND_WEBHOOK_SECRET 配置：
+                    {% if dispatch_config.webhook_secret_configured %}已配置{% else %}未配置{% endif %}
+                </div>
+            </div>
+            <div class="col-md-4 text-md-end">
+                <button type="button" class="btn btn-sm btn-success" onclick="saveDispatchSettings()">保存外发配置</button>
+            </div>
+        </div>
+        <hr>
+        <div class="d-flex justify-content-between align-items-center mb-2">
+            <span class="fw-bold small">最近外发记录（失败原因会完整记录）</span>
+            <button type="button" class="btn btn-sm btn-outline-secondary" onclick="loadDispatchLogs()">刷新记录</button>
+        </div>
+        <div class="table-responsive">
+            <table class="table table-sm table-hover mb-0">
+                <thead><tr>
+                    <th>时间</th><th>消息</th><th>通道</th><th>结果</th><th>目标（脱敏）</th><th>说明 / 失败原因</th>
+                </tr></thead>
+                <tbody id="dispatchLogBody">
+                    {% for log in dispatch_logs %}
+                    <tr>
+                        <td>{{ log.created_at }}</td>
+                        <td>#{{ log.notification_id }} {{ log.title }}</td>
+                        <td>{{ log.channel }}</td>
+                        <td>{% if log.status == 'success' %}<span class="badge bg-success">成功</span>
+                            {% else %}<span class="badge bg-danger">失败</span>{% endif %}</td>
+                        <td>{{ log.recipients }}</td>
+                        <td class="text-break">{{ log.result }}</td>
+                    </tr>
+                    {% else %}
+                    <tr><td colspan="6" class="text-center text-muted">暂无外发记录</td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+<div class="modal fade" id="notifModal" tabindex="-1" aria-labelledby="notifModalLabel" aria-hidden="true">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title" id="notifModalLabel">新建消息</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="关闭"></button>
+            </div>
+            <div class="modal-body">
+                <input type="hidden" id="notifId" value="">
+                <div class="mb-2">
+                    <label for="notifTitle" class="form-label">标题</label>
+                    <input type="text" class="form-control" id="notifTitle" maxlength="200" placeholder="例如：节前备货提醒">
+                </div>
+                <div class="mb-2">
+                    <label for="notifLevel" class="form-label">级别</label>
+                    <select class="form-select" id="notifLevel">
+                        <option value="info">通知</option>
+                        <option value="low">不足10pcs</option>
+                        <option value="empty">已用完</option>
+                    </select>
+                </div>
+                <div class="mb-2">
+                    <label for="notifContent" class="form-label">内容</label>
+                    <textarea class="form-control" id="notifContent" rows="5" placeholder="填写消息正文"></textarea>
+                </div>
+                <div class="form-check">
+                    <input class="form-check-input" type="checkbox" id="notifRead">
+                    <label class="form-check-label" for="notifRead">标记为已读（不进入未读计数）</label>
+                </div>
+                <div id="notifFormResult" class="small mt-2"></div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">取消</button>
+                <button type="button" class="btn btn-primary btn-sm" onclick="saveNotif()">保存</button>
+            </div>
+        </div>
+    </div>
+</div>
+{% endif %}
+
+<script>
+    let lastCount = {{ unread_count }};
+    const isAdmin = {{ 'true' if session.role == 'admin' else 'false' }};
+
+    function enableDesktop() {
+        if (!('Notification' in window)) { alert('当前浏览器不支持桌面通知'); return; }
+        Notification.requestPermission().then(function (permission) {
+            if (permission === 'granted') {
+                $('#desktopBtn').text('桌面提醒已开启').prop('disabled', true);
+                new Notification('仓库管理系统', {body: '桌面提醒已开启，新的库存提醒会及时通知您'});
+            } else {
+                alert('未获得通知权限，请在浏览器设置中允许通知');
+            }
+        });
+    }
+    if ('Notification' in window && Notification.permission === 'granted') {
+        $('#desktopBtn').text('桌面提醒已开启').prop('disabled', true);
+    }
+
+    function updateCount(count) {
+        $('#pageUnread').text(count);
+        const badge = document.getElementById('notifBadge');
+        if (badge) { badge.textContent = count; badge.classList.toggle('d-none', !count); }
+        const mobileText = document.getElementById('mobileNotifText');
+        if (mobileText) mobileText.textContent = count ? '消息中心 (' + count + ')' : '消息中心';
+    }
+
+    function markRead(id) {
+        $.post('/api/notifications/read', JSON.stringify({id: id}), null, 'json').done(function () {
+            const row = document.getElementById('notif-' + id);
+            if (row) {
+                row.classList.remove('list-group-item-light');
+                const btn = row.querySelector('button');
+                if (btn) btn.remove();
+                const badge = row.querySelector('.badge.bg-primary');
+                if (badge) badge.remove();
+            }
+            poll();
+        });
+    }
+
+    function markAll() {
+        $.post('/api/notifications/read', JSON.stringify({all: true}), null, 'json').done(function () {
+            location.reload();
+        });
+    }
+
+    function poll() {
+        $.get('/api/notifications/unread-count', function (res) {
+            if (res.count > lastCount && 'Notification' in window && Notification.permission === 'granted') {
+                try { new Notification('仓库管理系统', {body: '您有 ' + res.count + ' 条未读库存提醒'}); } catch (e) {}
+            }
+            lastCount = res.count;
+            updateCount(res.count);
+        }).fail(function () {});
+    }
+    setInterval(poll, 30000);
+
+    function showFormResult(msg, ok) {
+        $('#notifFormResult').html('<div class="alert ' + (ok ? 'alert-success' : 'alert-danger') + ' py-1 px-2 mb-0">' +
+            $('<div>').text(msg).html() + '</div>');
+    }
+
+    function showDispatchResult(res) {
+        const lines = [];
+        lines.push('总数 ' + (res.total || 0) + '：成功 ' + (res.sent || 0) +
+                   ' / 部分 ' + (res.partial || 0) + ' / 失败 ' + (res.failed || 0) +
+                   ' / 跳过 ' + (res.skipped || 0));
+        (res.items || []).forEach(function (item) {
+            if (item.status === 'skipped') return;
+            (item.results || []).forEach(function (r) {
+                lines.push('#' + item.notification_id + ' [' + r.channel + '] ' +
+                           (r.success ? '成功' : '失败') + '：' + (r.message || ''));
+            });
+        });
+        const ok = res.success !== false && !(res.failed > 0 && res.sent === 0 && res.partial === 0);
+        $('#dispatchResult').html('<div class="alert ' + (ok ? 'alert-success' : 'alert-warning') +
+            ' py-2 px-3 mb-0 small text-break">' + lines.map(function (l) {
+                return $('<div>').text(l).html();
+            }).join('<br>') + '</div>');
+    }
+
+    function dispatchByIds(ids, force) {
+        if (!isAdmin || !ids.length) { alert('请先选择消息'); return; }
+        $.ajax({
+            url: '/api/notifications/dispatch',
+            method: 'POST',
+            contentType: 'application/json',
+            data: JSON.stringify({ids: ids, force: !!force}),
+            success: function (res) {
+                showDispatchResult(res);
+                loadDispatchLogs();
+                if (res.success !== false) setTimeout(function () { location.reload(); }, 1200);
+            },
+            error: function (xhr) {
+                showDispatchResult({success: false, message: (xhr.responseJSON && xhr.responseJSON.message) || '外发失败'});
+            }
+        });
+    }
+
+    function dispatchSelected() {
+        const ids = $('.notif-check:checked').map(function () { return Number(this.value); }).get();
+        dispatchByIds(ids, false);
+    }
+
+    function dispatchPending() {
+        if (!isAdmin) return;
+        $.ajax({
+            url: '/api/notifications/dispatch',
+            method: 'POST',
+            contentType: 'application/json',
+            data: JSON.stringify({all_pending: true, limit: 100}),
+            success: function (res) {
+                showDispatchResult(res);
+                loadDispatchLogs();
+                if (res.success !== false) setTimeout(function () { location.reload(); }, 1200);
+            },
+            error: function (xhr) {
+                showDispatchResult({success: false, message: (xhr.responseJSON && xhr.responseJSON.message) || '触发待发失败'});
+            }
+        });
+    }
+
+    function loadDispatchSettings() {
+        if (!isAdmin) return;
+        $.get('/api/notifications/dispatch-settings', function (res) {
+            if (!res.success) return;
+            $('#outboundEnabled').prop('checked', !!res.enabled);
+            $('#outboundAuto').prop('checked', !!res.auto_dispatch);
+            $('#outboundWebhookUrl').val(res.webhook_url || '');
+            $('.outbound-channel').each(function () {
+                $(this).prop('checked', (res.channels || []).indexOf(this.value) >= 0);
+            });
+            $('#pendingCount').text(res.pending_count || 0);
+        });
+    }
+
+    function saveDispatchSettings() {
+        const channels = $('.outbound-channel:checked').map(function () { return this.value; }).get();
+        const url = $('#outboundWebhookUrl').val().trim();
+        const data = {
+            enabled: $('#outboundEnabled').is(':checked'),
+            auto_dispatch: $('#outboundAuto').is(':checked'),
+            channels: channels,
+            webhook_url: url
+        };
+        $.ajax({
+            url: '/api/notifications/dispatch-settings',
+            method: 'POST',
+            contentType: 'application/json',
+            data: JSON.stringify(data),
+            success: function (res) { alert(res.message || (res.success ? '保存成功' : '保存失败')); },
+            error: function (xhr) { alert((xhr.responseJSON && xhr.responseJSON.message) || '保存失败'); }
+        });
+    }
+
+    function loadDispatchLogs() {
+        if (!isAdmin) return;
+        $.get('/api/notifications/dispatch-logs', function (res) {
+            if (!res.success) return;
+            const body = $('#dispatchLogBody');
+            body.empty();
+            if (!(res.logs || []).length) {
+                body.append('<tr><td colspan="6" class="text-center text-muted">暂无外发记录</td></tr>');
+                return;
+            }
+            res.logs.forEach(function (l) {
+                const row = $('<tr>');
+                [l.created_at, '#' + l.notification_id + ' ' + l.title, l.channel].forEach(function (v) {
+                    row.append($('<td>').text(v));
+                });
+                row.append($('<td>').html(l.status === 'success'
+                    ? '<span class="badge bg-success">成功</span>'
+                    : '<span class="badge bg-danger">失败</span>'));
+                row.append($('<td>').text(l.recipients || ''));
+                row.append($('<td class="text-break">').text(l.result || ''));
+                body.append(row);
+            });
+        });
+    }
+
+    function openEditor(id) {
+        if (!isAdmin) return;
+        $('#notifId').val(id || '');
+        $('#notifTitle').val('');
+        $('#notifContent').val('');
+        $('#notifLevel').val('info');
+        $('#notifRead').prop('checked', false);
+        $('#notifFormResult').empty();
+        $('#notifModalLabel').text(id ? '编辑消息' : '新建消息');
+        if (id) {
+            $.get('/api/notifications/' + id, function (res) {
+                if (!res.success) { alert(res.message || '读取失败'); return; }
+                $('#notifTitle').val(res.title);
+                $('#notifContent').val(res.content);
+                $('#notifLevel').val(res.level);
+                $('#notifRead').prop('checked', res.is_read);
+            });
+        }
+        new bootstrap.Modal(document.getElementById('notifModal')).show();
+    }
+
+    function saveNotif() {
+        const id = $('#notifId').val();
+        const data = {
+            title: $('#notifTitle').val().trim(),
+            content: $('#notifContent').val().trim(),
+            level: $('#notifLevel').val(),
+            is_read: $('#notifRead').is(':checked')
+        };
+        if (id) data.id = id;
+        $.ajax({
+            url: id ? '/api/notifications/update' : '/api/notifications/create',
+            method: 'POST',
+            contentType: 'application/json',
+            data: JSON.stringify(data),
+            success: function (res) {
+                if (res.success) {
+                    if (res.dispatch && (res.dispatch.status === 'failed' || res.dispatch.status === 'partial')) {
+                        alert('消息已发布，但自动外发未完全成功：' + (res.dispatch.error || '请查看外发记录'));
+                    }
+                    location.reload();
+                } else {
+                    showFormResult(res.message || '保存失败', false);
+                }
+            },
+            error: function (xhr) {
+                showFormResult((xhr.responseJSON && xhr.responseJSON.message) || '保存失败', false);
+            }
+        });
+    }
+
+    function deleteByIds(ids) {
+        if (!ids.length) { alert('请先选择消息'); return; }
+        if (!confirm('确定删除选中的 ' + ids.length + ' 条消息吗？此操作不可撤销。')) return;
+        $.ajax({
+            url: '/api/notifications/delete',
+            method: 'POST',
+            contentType: 'application/json',
+            data: JSON.stringify({ids: ids}),
+            success: function (res) {
+                if (res.success) location.reload();
+                else alert(res.message || '删除失败');
+            },
+            error: function (xhr) {
+                alert((xhr.responseJSON && xhr.responseJSON.message) || '删除失败');
+            }
+        });
+    }
+
+    function deleteOne(id) { deleteByIds([id]); }
+
+    function deleteSelected() {
+        const ids = $('.notif-check:checked').map(function () { return Number(this.value); }).get();
+        deleteByIds(ids);
+    }
+</script>
+{% endblock %}

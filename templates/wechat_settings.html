@@ -1,0 +1,362 @@
+{% extends "base.html" %}
+{% block content %}
+<h2 class="mb-3">消息推送设置</h2>
+
+{% if env_configured %}
+<div class="alert alert-warning small">
+    检测到服务端已通过环境变量配置推送参数，环境变量优先级高于本页面；若需在此修改，请先移除相关环境变量并重启服务。
+</div>
+{% endif %}
+
+{% if pythonanywhere %}
+<div class="alert alert-info small">
+    <strong>PythonAnywhere 环境已识别：</strong>免费账户禁止连接外部 SMTP 服务器，邮件推送请使用
+    「HTTPS API」传输方式（Resend / SendGrid 的 API 域名在官方 allowlist 中）；付费账户可继续使用 SMTP。
+</div>
+{% endif %}
+
+<div class="row g-3">
+    <div class="col-lg-7">
+        <div class="card mb-3">
+            <div class="card-header">推送通道</div>
+            <div class="card-body">
+                <div class="form-check mb-2">
+                    <input class="form-check-input" type="checkbox" id="notifyEnabled" {% if enabled %}checked{% endif %}>
+                    <label class="form-check-label" for="notifyEnabled">启用低库存消息推送</label>
+                </div>
+                <hr>
+                {% for key, label in channel_options %}
+                <div class="form-check mb-2">
+                    <input class="form-check-input channel-check" type="checkbox" id="ch_{{ key }}" value="{{ key }}"
+                           {% if key in channels %}checked{% endif %} onchange="toggleChannel('{{ key }}')">
+                    <label class="form-check-label" for="ch_{{ key }}">
+                        <strong>{{ label }}</strong>
+                        {% if channel_status[key].ready %}
+                            <span class="badge bg-success ms-1">已配置</span>
+                        {% else %}
+                            <span class="badge bg-secondary ms-1">待配置</span>
+                        {% endif %}
+                        <div class="small text-muted">{{ channel_status[key].hint }}</div>
+                    </label>
+                </div>
+                {% endfor %}
+            </div>
+        </div>
+
+        <div class="card mb-3" id="wecomCard">
+            <div class="card-header">企业微信自建应用消息</div>
+            <div class="card-body">
+                <div class="row g-2">
+                    <div class="col-md-6 mb-2">
+                        <label class="form-label"> CorpID</label>
+                        <input type="text" class="form-control" id="corpid" value="{{ wecom.corpid }}" placeholder="wwxxxxxxxxxxxxxxxx">
+                    </div>
+                    <div class="col-md-6 mb-2">
+                        <label class="form-label"> Secret</label>
+                        <input type="password" class="form-control" id="secret" value="{{ wecom.secret }}" placeholder="应用 Secret">
+                    </div>
+                    <div class="col-md-6 mb-2">
+                        <label class="form-label"> AgentID</label>
+                        <input type="text" class="form-control" id="agentid" value="{{ wecom.agentid }}" placeholder="1000002">
+                    </div>
+                    <div class="col-md-6 mb-2">
+                        <label class="form-label">接收成员 UserID</label>
+                        <input type="text" class="form-control" id="touser" value="{{ wecom.touser }}" placeholder="@all 或 zhangsan|lisi">
+                    </div>
+                    <div class="col-md-12 mb-2">
+                        <label class="form-label">接收部门 ID（可选，多个用 | 分隔）</label>
+                        <input type="text" class="form-control" id="toparty" value="{{ wecom.toparty }}" placeholder="如 2 或 2|3">
+                    </div>
+                </div>
+                <div class="form-text">
+                    在企业微信管理后台 → 应用管理 → 自建应用中创建应用，获取 CorpID / Secret / AgentID，
+                    并将应用可见范围设为需要接收提醒的成员或部门。消息会以该应用名义发送。
+                </div>
+            </div>
+        </div>
+
+        <div class="card mb-3" id="emailCard">
+            <div class="card-header">邮件推送</div>
+            <div class="card-body">
+                <div class="row g-2">
+                    <div class="col-md-12 mb-2">
+                        <label class="form-label">传输方式</label>
+                        <select class="form-select" id="mail_transport" onchange="toggleTransport()">
+                            <option value="smtp" {% if email.transport|string not in ['api','https','http'] %}selected{% endif %}>SMTP（自有服务器 / PythonAnywhere 付费账户）</option>
+                            <option value="api" {% if email.transport|string in ['api','https','http'] %}selected{% endif %}>HTTPS API（适合 PythonAnywhere 免费账户）</option>
+                        </select>
+                    </div>
+                </div>
+
+                <div id="smtpFields" class="mt-2">
+                    <div class="row g-2">
+                        <div class="col-md-8 mb-2">
+                            <label class="form-label">SMTP 服务器</label>
+                            <input type="text" class="form-control" id="mail_smtp_host" value="{{ email.smtp_host }}" placeholder="如 smtp.qq.com / smtp.exmail.qq.com">
+                        </div>
+                        <div class="col-md-4 mb-2">
+                            <label class="form-label">端口</label>
+                            <input type="text" class="form-control" id="mail_smtp_port" value="{{ email.smtp_port }}" placeholder="465 / 587">
+                        </div>
+                        <div class="col-md-12 mb-2">
+                            <label class="form-label">加密方式</label>
+                            <select class="form-select" id="mail_use_ssl">
+                                <option value="1" {% if email.use_ssl|string not in ['0','False','false'] %}selected{% endif %}>SSL / TLS（通常端口 465）</option>
+                                <option value="0" {% if email.use_ssl|string in ['0','False','false'] %}selected{% endif %}>STARTTLS / 明文（通常端口 25 / 587）</option>
+                            </select>
+                        </div>
+                        <div class="col-md-6 mb-2">
+                            <label class="form-label">邮箱账号</label>
+                            <input type="text" class="form-control" id="mail_username" value="{{ email.username }}" placeholder="如 xxx@qq.com">
+                        </div>
+                        <div class="col-md-6 mb-2">
+                            <label class="form-label">授权码 / 密码</label>
+                            <input type="password" class="form-control" id="mail_password" value="{{ email.password }}" placeholder="邮箱授权码">
+                        </div>
+                    </div>
+                    <div class="form-text">
+                        腾讯企业邮箱 / QQ 邮箱需开启 SMTP，并使用「授权码 / 客户端专用密码」替代登录密码，账号须为完整邮箱地址。
+                    </div>
+                </div>
+
+                <div id="apiFields" class="mt-2">
+                    <div class="row g-2">
+                        <div class="col-md-6 mb-2">
+                            <label class="form-label">邮件 API 服务商</label>
+                            <select class="form-select" id="mail_api_provider">
+                                <option value="resend" {% if email.api_provider != 'sendgrid' %}selected{% endif %}>Resend（api.resend.com）</option>
+                                <option value="sendgrid" {% if email.api_provider == 'sendgrid' %}selected{% endif %}>SendGrid（api.sendgrid.com）</option>
+                            </select>
+                        </div>
+                        <div class="col-md-6 mb-2">
+                            <label class="form-label">API Key</label>
+                            <input type="password" class="form-control" id="mail_api_key" value="{{ email.api_key }}" placeholder="re_xxx / SG.xxx">
+                        </div>
+                        <div class="col-md-12 mb-2">
+                            <label class="form-label">发件邮箱（需在服务商处验证域名）</label>
+                            <input type="text" class="form-control" id="mail_from_email" value="{{ email.from_email }}" placeholder="warehouse@yourdomain.com">
+                        </div>
+                    </div>
+                    <div class="form-text">
+                        免费版 PythonAnywhere 无法直连外部 SMTP，但允许访问 Resend / SendGrid 的 HTTPS API。
+                        在服务商后台创建 API Key 并验证发件域名后即可发信；多条提醒会合并为一封邮件。
+                    </div>
+                </div>
+
+                <div class="row g-2 mt-2">
+                    <div class="col-md-6 mb-2">
+                        <label class="form-label">发件人显示名</label>
+                        <input type="text" class="form-control" id="mail_sender_name" value="{{ email.sender_name }}" placeholder="仓库管理系统">
+                    </div>
+                    <div class="col-md-6 mb-2">
+                        <label class="form-label">收件人（多个用逗号分隔）</label>
+                        <input type="text" class="form-control" id="mail_recipients" value="{{ email.recipients }}" placeholder="a@xx.com,b@xx.com">
+                    </div>
+                </div>
+                <div class="form-text mt-1">
+                    修改后请先「保存设置」，再点「诊断邮件配置」；也可用上方「手动发送邮件」验证实际投递。
+                </div>
+                <div class="mt-3">
+                    <button type="button" class="btn btn-sm btn-outline-danger" onclick="diagnoseEmail()">
+                        <i class="bi bi-stethoscope"></i> 诊断邮件配置
+                    </button>
+                </div>
+                <pre id="diagnoseResult" class="mt-2 small" style="white-space:pre-wrap; display:none; background:#f8f9fa; padding:10px; border-radius:6px;"></pre>
+            </div>
+        </div>
+
+        <div class="card mb-3" id="manualMailCard">
+            <div class="card-header">手动发送邮件</div>
+            <div class="card-body">
+                <div class="mb-2">
+                    <label class="form-label">主题</label>
+                    <input type="text" class="form-control" id="mailSubject" placeholder="例如：仓库周报">
+                </div>
+                <div class="mb-2">
+                    <label class="form-label">内容</label>
+                    <textarea class="form-control" id="mailBody" rows="3" placeholder="填写要发送的邮件正文"></textarea>
+                </div>
+                <button type="button" class="btn btn-sm btn-outline-success" onclick="sendManualEmail()">发送到上述收件人</button>
+                <div id="manualMailResult" class="small mt-2"></div>
+            </div>
+        </div>
+
+        <div class="card mb-3" id="webhookCard">
+            <div class="card-header">旧版群机器人 Webhook（兼容）</div>
+            <div class="card-body">
+                <input type="text" class="form-control" id="webhookUrl" value="{{ webhook_url }}"
+                       placeholder="https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=xxxxxxxx">
+                <div class="form-text">仅在勾选「企业微信群机器人（旧）」通道时使用。</div>
+            </div>
+        </div>
+
+        <div class="d-flex gap-2 mb-3">
+            <button type="button" class="btn btn-primary" onclick="saveSettings()">保存设置</button>
+            <button type="button" class="btn btn-outline-secondary" onclick="testPush()">发送测试消息</button>
+            <a href="{{ url_for('notifications') }}" class="btn btn-outline-info">查看站内消息</a>
+        </div>
+        <div id="settingResult" class="small"></div>
+    </div>
+
+    <div class="col-lg-5">
+        <div class="card">
+            <div class="card-header">推送规则</div>
+            <div class="card-body small">
+                <p class="mb-2">以物料<strong>总库存</strong>为准，库存档位发生变化时推送：</p>
+                <ul class="mb-3">
+                    <li>库存变为 <strong>0</strong>：<br>
+                        <code>物料编码 物料名称 规格  物料已用完，请及时补充</code></li>
+                    <li>库存低于 <strong>10</strong> 且大于 0：<br>
+                        <code>物料编码 物料名称 规格  物料库存不足10pcs，请关注物料采购</code></li>
+                </ul>
+                <p class="mb-2 text-muted">同一物料在同一档位只推送一次；库存回到 10 以上后再次跌落会重新提醒。
+                    外部通道批量变更会合并为一条消息；站内消息中心按物料逐条记录。</p>
+                <hr>
+                <p class="mb-1">当前库存概览：</p>
+                <p class="mb-1"><span class="badge bg-danger">已用完 {{ empty_count }}</span> 个物料</p>
+                <p class="mb-0"><span class="badge bg-warning text-dark">不足10pcs {{ low_count }}</span> 个物料（不含已用完）</p>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+    function showResult(msg, ok) {
+        $('#settingResult').html('<div class="alert ' + (ok ? 'alert-success' : 'alert-danger') + ' py-2 mb-0">' +
+            $('<div>').text(msg).html() + '</div>');
+    }
+
+    function toggleChannel(key) {
+        if (key === 'wecom_app') $('#wecomCard').toggle($('#ch_wecom_app').is(':checked'));
+        if (key === 'email') {
+            $('#emailCard').toggle($('#ch_email').is(':checked'));
+            toggleTransport();
+        }
+        if (key === 'webhook') $('#webhookCard').toggle($('#ch_webhook').is(':checked'));
+    }
+
+    function toggleTransport() {
+        const isApi = $('#mail_transport').val() === 'api';
+        $('#smtpFields').toggle(!isApi);
+        $('#apiFields').toggle(isApi);
+        $('#manualMailCard').toggle($('#ch_email').is(':checked'));
+    }
+
+    function saveSettings() {
+        const channels = $('.channel-check:checked').map(function () { return this.value; }).get();
+        const data = {
+            channels: channels,
+            enabled: $('#notifyEnabled').is(':checked'),
+            corpid: $('#corpid').val().trim(),
+            secret: $('#secret').val().trim(),
+            agentid: $('#agentid').val().trim(),
+            touser: $('#touser').val().trim(),
+            toparty: $('#toparty').val().trim(),
+            transport: $('#mail_transport').val(),
+            smtp_host: $('#mail_smtp_host').val().trim(),
+            smtp_port: $('#mail_smtp_port').val().trim(),
+            use_ssl: $('#mail_use_ssl').val(),
+            username: $('#mail_username').val().trim(),
+            password: $('#mail_password').val().trim(),
+            sender_name: $('#mail_sender_name').val().trim(),
+            recipients: $('#mail_recipients').val().trim(),
+            api_provider: $('#mail_api_provider').val(),
+            api_key: $('#mail_api_key').val().trim(),
+            from_email: $('#mail_from_email').val().trim(),
+            webhook_url: $('#webhookUrl').val().trim()
+        };
+        if (channels.indexOf('wecom_app') >= 0 && (!data.corpid || !data.secret || !data.agentid)) {
+            showResult('已启用企业微信应用消息，请填写 CorpID、Secret 和 AgentID', false);
+            return;
+        }
+        if (channels.indexOf('email') >= 0) {
+            if (!data.recipients) {
+                showResult('已启用邮件推送，请填写收件人', false);
+                return;
+            }
+            if (data.transport === 'api') {
+                if (!data.api_key || !data.from_email || data.from_email.indexOf('@') < 0) {
+                    showResult('HTTPS API 模式需填写 API Key 与完整的发件邮箱', false);
+                    return;
+                }
+            } else if (!data.smtp_host || !data.username || !data.password) {
+                showResult('SMTP 模式需填写服务器、邮箱账号与授权码', false);
+                return;
+            }
+        }
+        $.ajax({
+            url: '/api/wechat-settings',
+            method: 'POST',
+            contentType: 'application/json',
+            data: JSON.stringify(data),
+            success: function (res) {
+                showResult(res.success ? '设置已保存' : (res.message || '保存失败'), res.success);
+                if (res.success) setTimeout(function () { location.reload(); }, 600);
+            },
+            error: function (xhr) {
+                showResult((xhr.responseJSON && xhr.responseJSON.message) || '保存失败', false);
+            }
+        });
+    }
+
+    function diagnoseEmail() {
+        const box = $('#diagnoseResult');
+        box.show().text('正在诊断（连接服务器 → 加密握手 → 登录验证）...');
+        $.ajax({
+            url: '/api/email-diagnose',
+            method: 'POST',
+            success: function (res) {
+                box.text(res.message || '无返回信息');
+            },
+            error: function (xhr) {
+                box.text('诊断接口调用失败：' + (xhr.responseJSON && xhr.responseJSON.message || xhr.status));
+            }
+        });
+    }
+
+    function testPush() {
+        showResult('正在发送测试消息...', true);
+        $.ajax({
+            url: '/api/wechat-test',
+            method: 'POST',
+            success: function (res) {
+                showResult(res.success ? ('测试完成：' + res.message) : (res.message || '发送失败'), res.success);
+            },
+            error: function (xhr) {
+                showResult((xhr.responseJSON && xhr.responseJSON.message) || '发送失败', false);
+            }
+        });
+    }
+
+    function sendManualEmail() {
+        const box = $('#manualMailResult');
+        const subject = $('#mailSubject').val().trim();
+        const content = $('#mailBody').val().trim();
+        if (!subject || !content) {
+            box.html('<span class="text-danger">请填写主题和内容</span>');
+            return;
+        }
+        box.text('正在发送...');
+        $.ajax({
+            url: '/api/email-send',
+            method: 'POST',
+            contentType: 'application/json',
+            data: JSON.stringify({subject: subject, content: content}),
+            success: function (res) {
+                box.html('<span class="' + (res.success ? 'text-success' : 'text-danger') + '">' +
+                    $('<div>').text(res.success ? ('已发送：' + res.message) : (res.message || '发送失败')).html() +
+                    '</span>');
+            },
+            error: function (xhr) {
+                box.html('<span class="text-danger">' +
+                    ((xhr.responseJSON && xhr.responseJSON.message) || '发送失败') + '</span>');
+            }
+        });
+    }
+
+    toggleChannel('wecom_app');
+    toggleChannel('email');
+    toggleChannel('webhook');
+    toggleTransport();
+</script>
+{% endblock %}

@@ -1,0 +1,94 @@
+name: Deploy & Scheduled Dispatch
+
+on:
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+  schedule:
+    # 每天 UTC 02:00（北京时间 10:00）触发待发消息外发；仅在配置 APP_BASE_URL + CRON_SECRET 时执行
+    - cron: '0 2 * * *'
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  build-image:
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          tags: |
+            ghcr.io/${{ github.repository }}:latest
+            ghcr.io/${{ github.repository }}:${{ github.sha }}
+
+  deploy-host:
+    # 可选：配置 vars.DEPLOY_HOST 与 secrets.DEPLOY_KEY 后自动 SSH 部署
+    # 注意：GitHub Actions 的 if 条件不能直接引用 secrets，因此在步骤内检查密钥是否存在
+    if: github.event_name != 'schedule' && vars.DEPLOY_HOST != ''
+    needs: build-image
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Deploy via SSH + Docker Compose
+        env:
+          DEPLOY_HOST: ${{ vars.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ vars.DEPLOY_USER || 'deploy' }}
+          DEPLOY_PATH: ${{ vars.DEPLOY_PATH || '/opt/warehouse' }}
+          DEPLOY_KEY: ${{ secrets.DEPLOY_KEY }}
+          REMOTE_ENV: ${{ secrets.REMOTE_ENV }}
+        run: |
+          if [ -z "$DEPLOY_KEY" ]; then
+            echo "未配置 secrets.DEPLOY_KEY，跳过远程部署"
+            exit 0
+          fi
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$DEPLOY_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          ssh-keyscan -H "$DEPLOY_HOST" >> ~/.ssh/known_hosts
+          rsync -az --delete \
+            -e "ssh -i ~/.ssh/deploy_key" \
+            --exclude '.git' --exclude '.github' --exclude '.workbuddy' \
+            --exclude '__pycache__' --exclude '*.db' --exclude '.env' \
+            --exclude 'backups' --exclude 'uploads' --exclude '*.pid' \
+            ./ "$DEPLOY_USER@$DEPLOY_HOST:$DEPLOY_PATH/"
+          if [ -n "$REMOTE_ENV" ]; then
+            printf '%s\n' "$REMOTE_ENV" | ssh -i ~/.ssh/deploy_key "$DEPLOY_USER@$DEPLOY_HOST" \
+              "cat > '$DEPLOY_PATH/.env' && chmod 600 '$DEPLOY_PATH/.env'"
+          fi
+          ssh -i ~/.ssh/deploy_key "$DEPLOY_USER@$DEPLOY_HOST" \
+            "cd '$DEPLOY_PATH' && docker compose up -d --build && curl -fsS http://127.0.0.1:\${PORT:-8000}/api/ping"
+
+  dispatch-pending:
+    # 定时或手动触发源站待发消息外发；未配置 APP_BASE_URL / CRON_SECRET 时安全跳过
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Trigger pending notification dispatch
+        env:
+          APP_BASE_URL: ${{ vars.APP_BASE_URL }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: |
+          if [ -z "$APP_BASE_URL" ] || [ -z "$CRON_SECRET" ]; then
+            echo "未配置 vars.APP_BASE_URL 或 secrets.CRON_SECRET，跳过定时外发"
+            exit 0
+          fi
+          curl -fsS -X POST \
+            -H "Authorization: Bearer $CRON_SECRET" \
+            -H "Content-Type: application/json" \
+            -d '{}' \
+            "${APP_BASE_URL%/}/api/cron/dispatch-notifications"

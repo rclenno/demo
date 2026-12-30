@@ -1,0 +1,242 @@
+{% extends "base.html" %}
+{% block content %}
+<h2>用户管理</h2>
+<button class="btn btn-primary mb-3" data-bs-toggle="modal" data-bs-target="#userModal" onclick="clearUserForm()">新增用户</button>
+<table class="table table-bordered table-hover align-middle">
+    <thead>
+        <tr><th>ID</th><th>用户名</th><th>姓名</th><th>角色</th><th>权限</th><th>操作</th></tr>
+    </thead>
+    <tbody id="userList"></tbody>
+</table>
+
+<!-- 新增/编辑用户模态框 -->
+<div class="modal fade" id="userModal" tabindex="-1">
+    <div class="modal-dialog modal-lg">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title">用户信息与权限配置</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <input type="hidden" id="userId">
+                <div class="mb-3">
+                    <label>用户名</label>
+                    <input type="text" class="form-control" id="username" required>
+                </div>
+                <div class="mb-3">
+                    <label>密码（修改时填写）</label>
+                    <input type="password" class="form-control" id="password">
+                </div>
+                <div class="mb-3">
+                    <label>姓名</label>
+                    <input type="text" class="form-control" id="name">
+                </div>
+                <div class="mb-3">
+                    <label>角色（简单角色）</label>
+                    <select class="form-select" id="role">
+                        <option value="user">普通用户</option>
+                        <option value="admin">管理员</option>
+                    </select>
+                </div>
+                <div class="mb-3">
+                    <label>功能权限</label>
+                    <div class="row">
+                        <div class="col-md-4">
+                            <div class="form-check">
+                                <input class="form-check-input" type="checkbox" id="perm_dashboard" value="dashboard">
+                                <label class="form-check-label">首页仪表板</label>
+                            </div>
+                        </div>
+                        <div class="col-md-4">
+                            <div class="form-check">
+                                <input class="form-check-input" type="checkbox" id="perm_inventory" value="inventory">
+                                <label class="form-check-label">库存查询</label>
+                            </div>
+                        </div>
+                        <div class="col-md-4">
+                            <div class="form-check">
+                                <input class="form-check-input" type="checkbox" id="perm_inbound" value="inbound">
+                                <label class="form-check-label">入库操作</label>
+                            </div>
+                        </div>
+                        <div class="col-md-4">
+                            <div class="form-check">
+                                <input class="form-check-input" type="checkbox" id="perm_outbound" value="outbound">
+                                <label class="form-check-label">出库操作</label>
+                            </div>
+                        </div>
+                        <div class="col-md-4">
+                            <div class="form-check">
+                                <input class="form-check-input" type="checkbox" id="perm_batch_import" value="batch_import">
+                                <label class="form-check-label">批量导入</label>
+                            </div>
+                        </div>
+                        <div class="col-md-4">
+                            <div class="form-check">
+                                <input class="form-check-input" type="checkbox" id="perm_material_maintain" value="material_maintain">
+                                <label class="form-check-label">物料维护</label>
+                            </div>
+                        </div>
+                        <div class="col-md-4">
+                            <div class="form-check">
+                                <input class="form-check-input" type="checkbox" id="perm_user_manage" value="user_manage">
+                                <label class="form-check-label">用户管理</label>
+                            </div>
+                        </div>
+                        <div class="col-md-4">
+                            <div class="form-check">
+                                <input class="form-check-input" type="checkbox" id="perm_role_manage" value="role_manage">
+                                <label class="form-check-label">角色管理</label>
+                            </div>
+                        </div>
+                        <div class="col-md-4">
+                            <div class="form-check">
+                                <input class="form-check-input" type="checkbox" id="perm_inventory_check" value="inventory_check">
+                                <label class="form-check-label">库存盘点</label>
+                            </div>
+                        </div>
+                        <div class="col-md-4">
+                            <div class="form-check">
+                                <input class="form-check-input" type="checkbox" id="perm_log_view" value="log_view">
+                                <label class="form-check-label">查看日志</label>
+                            </div>
+                        </div>
+                        <div class="col-md-4">
+                        <div class="form-check">
+                            <input class="form-check-input" type="checkbox" id="perm_transfer" value="transfer">
+                            <label class="form-check-label">移库操作</label>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">取消</button>
+                <button type="button" class="btn btn-primary" onclick="saveUser()">保存</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+    let currentUserId = null;
+    function loadUsers() {
+        $.get('/api/users', function(data) {
+            let html = '';
+            data.forEach(u => {
+                let permSummary = Object.entries(u.permissions).filter(([k,v]) => v).map(([k]) => k).join(', ');
+                html += `<tr>
+                    <td>${u.id}</td>
+                    <td>${u.username}</td>
+                    <td>${u.name || ''}</td>
+                    <td>${u.role}</td>
+                    <td><small>${permSummary || '无'}</small></td>
+                    <td>
+                        <button class="btn btn-sm btn-warning me-1" onclick="editUser(${u.id})">编辑</button>
+                        <button class="btn btn-sm btn-danger me-1" onclick="deleteUser(${u.id})">删除</button>
+                        <a href="/assign-role/${u.id}" class="btn btn-sm btn-info">分配角色</a>
+                    </td>
+                </tr>`;
+            });
+            $('#userList').html(html);
+        });
+    }
+    function clearUserForm() {
+        $('#userId').val('');
+        $('#username').val('');
+        $('#name').val('');
+        $('#password').val('');
+        $('#role').val('user');
+        $('#perm_dashboard').prop('checked', false);
+        $('#perm_inventory').prop('checked', false);
+        $('#perm_inventory_check').prop('checked', false);
+        $('#perm_inbound').prop('checked', false);
+        $('#perm_outbound').prop('checked', false);
+        $('#perm_batch_import').prop('checked', false);
+        $('#perm_material_maintain').prop('checked', false);
+        $('#perm_user_manage').prop('checked', false);
+        $('#perm_role_manage').prop('checked', false);
+        $('#perm_log_view').prop('checked', false);
+        currentUserId = null;
+    }
+    function editUser(id) {
+        $.get('/api/users', function(data) {
+            const u = data.find(user => user.id === id);
+            if(u) {
+                $('#userId').val(u.id);
+                $('#username').val(u.username);
+                $('#name').val(u.name || '');
+                $('#role').val(u.role);
+                $('#password').val('');
+                $('#perm_dashboard').prop('checked', u.permissions.dashboard || false);
+                $('#perm_inventory').prop('checked', u.permissions.inventory || false);
+                $('#perm_inventory_check').prop('checked', u.permissions.inventory_check || false);
+                $('#perm_inbound').prop('checked', u.permissions.inbound || false);
+                $('#perm_outbound').prop('checked', u.permissions.outbound || false);
+                $('#perm_batch_import').prop('checked', u.permissions.batch_import || false);
+                $('#perm_material_maintain').prop('checked', u.permissions.material_maintain || false);
+                $('#perm_user_manage').prop('checked', u.permissions.user_manage || false);
+                $('#perm_role_manage').prop('checked', u.permissions.role_manage || false);
+                $('#perm_log_view').prop('checked', u.permissions.log_view || false);
+                currentUserId = id;
+                $('#userModal').modal('show');
+            }
+        });
+    }
+    function saveUser() {
+        const permissions = {
+            dashboard: $('#perm_dashboard').is(':checked'),
+            inventory: $('#perm_inventory').is(':checked'),
+            inventory_check: $('#perm_inventory_check').is(':checked'),
+            inbound: $('#perm_inbound').is(':checked'),
+            outbound: $('#perm_outbound').is(':checked'),
+            batch_import: $('#perm_batch_import').is(':checked'),
+            material_maintain: $('#perm_material_maintain').is(':checked'),
+            user_manage: $('#perm_user_manage').is(':checked'),
+            role_manage: $('#perm_role_manage').is(':checked'),
+            log_view: $('#perm_log_view').is(':checked')
+        };
+        const data = {
+            username: $('#username').val(),
+            name: $('#name').val(),
+            password: $('#password').val(),
+            role: $('#role').val(),
+            permissions: permissions
+        };
+        if(currentUserId) {
+            data.id = currentUserId;
+            $.ajax({
+                url: '/api/user',
+                method: 'PUT',
+                contentType: 'application/json',
+                data: JSON.stringify(data),
+                success: () => { $('#userModal').modal('hide'); loadUsers(); }
+            });
+        } else {
+            $.ajax({
+                url: '/api/user',
+                method: 'POST',
+                contentType: 'application/json',
+                data: JSON.stringify(data),
+                success: (res) => {
+                    if(res.success) {
+                        $('#userModal').modal('hide');
+                        loadUsers();
+                    } else alert(res.message);
+                }
+            });
+        }
+    }
+    function deleteUser(id) {
+        if(confirm('确定删除用户？')) {
+            $.ajax({
+                url: '/api/user',
+                method: 'DELETE',
+                contentType: 'application/json',
+                data: JSON.stringify({id: id}),
+                success: () => loadUsers()
+            });
+        }
+    }
+    loadUsers();
+</script>
+{% endblock %}

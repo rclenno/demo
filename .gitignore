@@ -1,0 +1,39 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+env/
+.pytest_cache/
+
+# 环境变量与密钥（不得入库）
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+instance/.secret_key
+cloudflare/.env
+
+# 运行时数据（含业务数据与哈希凭据，不得入库）
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+instance/*.db
+backups/*
+!backups/.gitkeep
+uploads/*
+!uploads/.gitkeep
+
+# PID 与日志
+*.pid
+*.log
+
+# 本地工作区元数据
+.workbuddy/
+
+# 系统文件
+.DS_Store
+Thumbs.db

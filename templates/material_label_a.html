@@ -1,0 +1,574 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <title>华创新材标签系统 | 条形码+三字段模板</title>
+    <!-- SheetJS 解析 Excel -->
+    <script src="https://cdn.sheetjs.com/xlsx-0.20.2/package/dist/xlsx.full.min.js"></script>
+    <!-- JsBarcode 生成 Code128 条形码 -->
+    <script src="https://cdn.jsdelivr.net/npm/jsbarcode@3.11.5/dist/JsBarcode.all.min.js"></script>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            background: #eef2f7;
+            font-family: 'Segoe UI', 'Roboto', 'Microsoft YaHei', sans-serif;
+            padding: 24px 16px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+        }
+
+        /* 工具栏 */
+        .toolbar {
+            background: white;
+            border-radius: 32px;
+            box-shadow: 0 6px 14px rgba(0, 0, 0, 0.06);
+            padding: 12px 28px;
+            margin-bottom: 32px;
+            display: flex;
+            flex-wrap: wrap;
+            gap: 16px;
+            align-items: center;
+            justify-content: center;
+            width: 100%;
+            max-width: 1100px;
+        }
+
+        .btn {
+            background: #1a5f7a;
+            border: none;
+            color: white;
+            padding: 8px 24px;
+            border-radius: 40px;
+            font-size: 14px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: 0.2s;
+            box-shadow: 0 1px 2px rgba(0,0,0,0.05);
+            font-family: inherit;
+        }
+
+        .btn:hover {
+            background: #0e4a60;
+            transform: translateY(-1px);
+        }
+
+        .btn-secondary {
+            background: #5e6f8d;
+        }
+
+        .btn-secondary:hover {
+            background: #3e4d66;
+        }
+
+        .btn-print {
+            background: #2c7a4d;
+        }
+
+        .btn-print:hover {
+            background: #1f5e3b;
+        }
+
+        .info-badge {
+            background: #eef2fa;
+            padding: 6px 18px;
+            border-radius: 40px;
+            font-size: 13px;
+            color: #1f4973;
+            font-weight: 500;
+        }
+
+        input[type="file"] {
+            font-size: 13px;
+            border: 1px solid #cbd5e1;
+            border-radius: 30px;
+            padding: 6px 12px;
+            background: #fefefe;
+        }
+
+        /* 纸张容器: 宽90mm 高120mm，每张纸容纳3枚标签，竖向排列 */
+        .paper {
+            width: 90mm;
+            min-height: 120mm;
+            background: white;
+            box-shadow: 0 10px 24px rgba(0, 0, 0, 0.1);
+            margin: 0 auto 24px auto;
+            page-break-after: always;
+            break-inside: avoid;
+            border-radius: 4px;
+            padding: 5mm 2mm 2mm 2mm;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: flex-start;
+            box-sizing: border-box;
+        }
+
+        /* 单个标签卡片：宽度86mm，高度约36mm（3张总高≈114mm，留边距） */
+        .label-card {
+            width: 86mm;
+            height: 36mm;
+            background: #ffffff;
+            border: 1px solid #cfdfed;
+            border-radius: 6px;
+            box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+            margin-bottom: 3mm;      /* 标签间距 */
+            overflow: hidden;
+            display: flex;
+            flex-direction: column;
+            box-sizing: border-box;
+        }
+        .paper .label-card:last-child {
+            margin-bottom: 0;
+        }
+
+        /* 标签内部布局: 垂直三部分 */
+        .label-logo {
+            background: #f0f6fe;
+            padding: 3px 8px;
+            display: flex;
+            align-items: baseline;
+            justify-content: space-between;
+            border-bottom: 1px solid #e2eaf2;
+            height: 8mm;            /* logo区域高度 */
+        }
+        .logo-cn {
+            font-size: 9pt;
+            font-weight: 800;
+            color: #1a4d70;
+            letter-spacing: 1px;
+        }
+        .logo-en {
+            font-size: 6pt;
+            font-weight: 500;
+            color: #4a6f8f;
+            letter-spacing: 0.5px;
+        }
+
+        /* 条形码区域 */
+        .barcode-section {
+            background: white;
+            padding: 2px 6px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            border-bottom: 1px solid #eef2f8;
+            height: 14mm;           /* 条形码区高度 */
+        }
+        .barcode-canvas {
+            max-width: 100%;
+            height: auto;
+            background: #fff;
+        }
+        .barcode-label {
+            font-size: 6pt;
+            color: #5f7d9c;
+            margin-top: 1px;
+            letter-spacing: 0.3px;
+        }
+
+        /* 信息区域 (两列三行) */
+        .info-table {
+            flex: 1;
+            display: grid;
+            grid-template-columns: 30% 70%;
+            grid-template-rows: repeat(3, 1fr);
+            background: white;
+            font-size: 8pt;
+        }
+        .field-name {
+            background: #fafcfd;
+            border-right: 1px solid #e9edf2;
+            border-bottom: 1px solid #eff3f8;
+            display: flex;
+            align-items: center;
+            padding-left: 8px;
+            font-weight: 700;
+            color: #1f3b4c;
+        }
+        .field-value {
+            background: white;
+            border-bottom: 1px solid #eff3f8;
+            display: flex;
+            align-items: center;
+            padding: 0 8px;
+            font-weight: 500;
+            color: #1e2f3e;
+            word-break: break-word;
+        }
+        /* 去掉最后一个边框 */
+        .field-name:last-child, .field-value:last-child {
+            border-bottom: none;
+        }
+
+        /* 打印优化 */
+        @media print {
+            body {
+                background: white;
+                padding: 0;
+                margin: 0;
+            }
+            .toolbar {
+                display: none;
+            }
+            .paper {
+                box-shadow: none;
+                margin: 0 auto;
+                page-break-after: always;
+                break-inside: avoid;
+                padding: 4mm 2mm 2mm 2mm;
+            }
+            @page {
+                size: 90mm 120mm;
+                margin: 0mm;
+            }
+            .label-card {
+                border: 0.5px solid #aaa;
+                break-inside: avoid;
+            }
+            .label-logo, .field-name {
+                background: #f8fafd;
+                -webkit-print-color-adjust: exact;
+                print-color-adjust: exact;
+            }
+        }
+
+        /* 预览容器 */
+        .preview-container {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            width: 100%;
+        }
+        .empty-tip {
+            text-align: center;
+            padding: 48px 24px;
+            background: #fff8ef;
+            border-radius: 28px;
+            color: #b87c2e;
+            font-size: 14px;
+            max-width: 600px;
+            margin: 30px auto;
+            border: 1px dashed #f5cf92;
+        }
+        footer {
+            font-size: 11px;
+            color: #5f6f82;
+            margin-top: 20px;
+            text-align: center;
+        }
+    </style>
+</head>
+<body>
+
+<div class="toolbar">
+    <span class="info-badge">🏷️ 标签规格: 86mm × 36mm | 纸张 90×120mm (3枚/页) | 条形码+三字段布局</span>
+    <input type="file" id="excelUpload" accept=".xlsx, .xls, .csv" />
+    <button class="btn" id="importBtn">📂 导入Excel生成标签</button>
+    <button class="btn btn-print" id="printBtn">🖨️ 批量打印</button>
+    <button class="btn btn-secondary" id="downloadSampleBtn">📎 下载Excel模板</button>
+</div>
+
+<div class="preview-container" id="previewContainer">
+    <div class="empty-tip">
+        ✨ 请导入包含 <strong>物料编码、原材料名称、规格、单位</strong> 列的Excel文件<br>
+        系统将生成符合图示的标签：顶部Logo + 中间Code128条形码 + 下方三字段表格（物料名称/规格型号/单位）<br>
+        纸张90×120mm，每页精确排布3枚标签，支持批量打印。
+    </div>
+</div>
+<footer>🔖 条形码采用CODE128标准，明文显示物料编码；Logo区域展示“华创新材+英文”。</footer>
+
+<script>
+    // 存储分页数据（每页3个标签）
+    let currentPagesData = [];
+
+    // ---------- 智能匹配Excel表头 ----------
+    function matchExcelColumns(headers) {
+        const mapping = {
+            materialCode: ['物料编码', '物料代码', '编码', '物料编号', '材料编码', '货号', '条码', '物料条码'],
+            rawMaterialName: ['原材料名称', '物料名称', '产品名称', '名称', '材料名称', '品名', '吊带名称'],
+            spec: ['规格', '规格型号', '型号规格', '型号', '规格描述', '技术规格'],
+            unit: ['单位', '计量单位', '包装单位', '基本单位']
+        };
+        let idxMap = {
+            materialCode: -1,
+            rawMaterialName: -1,
+            spec: -1,
+            unit: -1
+        };
+        headers.forEach((header, idx) => {
+            if (header === undefined || header === null) return;
+            const headerStr = String(header).trim();
+            for (let [key, keywords] of Object.entries(mapping)) {
+                if (idxMap[key] === -1 && keywords.some(kw => headerStr.includes(kw) || headerStr.toLowerCase() === kw.toLowerCase())) {
+                    idxMap[key] = idx;
+                }
+            }
+        });
+        // 二次兜底
+        if (idxMap.materialCode === -1) {
+            const idx = headers.findIndex(h => String(h || '').toLowerCase().includes('物料编码') || String(h || '').toLowerCase() === '编码');
+            if (idx !== -1) idxMap.materialCode = idx;
+        }
+        return idxMap;
+    }
+
+    // 解析Excel并生成标签数据 (扁平数组)
+    function parseExcelAndGenerate(file) {
+        const reader = new FileReader();
+        reader.onload = function(e) {
+            const data = new Uint8Array(e.target.result);
+            const workbook = XLSX.read(data, { type: 'array' });
+            const firstSheet = workbook.Sheets[workbook.SheetNames[0]];
+            const rows = XLSX.utils.sheet_to_json(firstSheet, { header: 1, defval: "" });
+            if (!rows || rows.length < 2) {
+                alert("Excel至少包含标题行和一行数据！");
+                return;
+            }
+            const headers = rows[0].map(cell => (cell === undefined ? "" : String(cell).trim()));
+            const colMap = matchExcelColumns(headers);
+            
+            if (colMap.materialCode === -1) {
+                alert("❌ 未找到「物料编码」列，请确保表头包含“物料编码”或类似关键字。");
+                return;
+            }
+            if (colMap.rawMaterialName === -1) {
+                alert("❌ 未找到「原材料名称」列，请确保表头包含“原材料名称”或“物料名称”。");
+                return;
+            }
+            if (colMap.spec === -1) {
+                alert("❌ 未找到「规格」列，请确保表头包含“规格”或“规格型号”。");
+                return;
+            }
+            if (colMap.unit === -1) {
+                alert("❌ 未找到「单位」列，请确保表头包含“单位”。");
+                return;
+            }
+            
+            const labelItems = [];
+            for (let i = 1; i < rows.length; i++) {
+                const row = rows[i];
+                if (!row || row.length === 0) continue;
+                let materialCode = row[colMap.materialCode] ? String(row[colMap.materialCode]).trim() : "";
+                let rawMaterialName = row[colMap.rawMaterialName] ? String(row[colMap.rawMaterialName]).trim() : "";
+                let spec = row[colMap.spec] ? String(row[colMap.spec]).trim() : "";
+                let unit = row[colMap.unit] ? String(row[colMap.unit]).trim() : "";
+                
+                if (materialCode === "") continue;
+                rawMaterialName = rawMaterialName || "—";
+                spec = spec || "—";
+                unit = unit || "—";
+                
+                labelItems.push({
+                    materialCode: materialCode,
+                    rawMaterialName: rawMaterialName,
+                    spec: spec,
+                    unit: unit
+                });
+            }
+            
+            if (labelItems.length === 0) {
+                alert("没有有效数据（物料编码不能为空），请检查Excel内容。");
+                return;
+            }
+            
+            // 分页: 每3个标签为一页（一张纸）
+            const pages = [];
+            for (let i = 0; i < labelItems.length; i += 3) {
+                pages.push(labelItems.slice(i, i + 3));
+            }
+            currentPagesData = pages;
+            renderAllPapers(pages);
+        };
+        reader.readAsArrayBuffer(file);
+    }
+
+    // 核心渲染：根据分页数据渲染所有纸张及标签（新布局：logo + 条形码 + 三字段表格）
+    function renderAllPapers(pages) {
+        const container = document.getElementById('previewContainer');
+        container.innerHTML = '';
+        if (!pages || pages.length === 0) {
+            container.innerHTML = '<div class="empty-tip">⚠️ 暂无标签数据，请导入有效Excel文件。</div>';
+            return;
+        }
+        
+        for (let pIdx = 0; pIdx < pages.length; pIdx++) {
+            const labelsOfPage = pages[pIdx];
+            const paperDiv = document.createElement('div');
+            paperDiv.className = 'paper';
+            paperDiv.setAttribute('data-page', pIdx);
+            
+            for (let lIdx = 0; lIdx < labelsOfPage.length; lIdx++) {
+                const data = labelsOfPage[lIdx];
+                const labelCard = createLabelCard(data, pIdx, lIdx);
+                paperDiv.appendChild(labelCard);
+            }
+            container.appendChild(paperDiv);
+        }
+        
+        // 所有卡片生成完毕，渲染条形码
+        renderAllBarcodes();
+    }
+    
+    /**
+     * 创建单个标签卡片（符合最新图片格式）
+     * 结构：
+     * 1. Logo区（华创新材 + 英文）
+     * 2. 条形码区（物料编码，CODE128，明文）
+     * 3. 信息表格（两列三行：物料名称、规格型号、单位）
+     */
+    function createLabelCard(data, pageIdx, labelIdx) {
+        const card = document.createElement('div');
+        card.className = 'label-card';
+        card.setAttribute('data-material', data.materialCode);
+        
+        // ---- Logo 区域 ----
+        const logoDiv = document.createElement('div');
+        logoDiv.className = 'label-logo';
+        logoDiv.innerHTML = `
+            <span class="logo-cn">华创新材</span>
+            <span class="logo-en">HUACHUANG NEW MATERIAL</span>
+        `;
+        card.appendChild(logoDiv);
+        
+        // ---- 条形码区域 ----
+        const barcodeSection = document.createElement('div');
+        barcodeSection.className = 'barcode-section';
+        const canvas = document.createElement('canvas');
+        canvas.className = 'barcode-canvas';
+        canvas.setAttribute('data-barcode-val', data.materialCode);
+        canvas.setAttribute('data-page', pageIdx);
+        canvas.setAttribute('data-label', labelIdx);
+        const barcodeHint = document.createElement('div');
+        barcodeHint.className = 'barcode-label';
+        barcodeHint.innerText = '物料编码';
+        barcodeSection.appendChild(canvas);
+        barcodeSection.appendChild(barcodeHint);
+        card.appendChild(barcodeSection);
+        
+        // ---- 信息表格：两列三行 (物料名称 / 规格型号 / 单位) ----
+        const infoTable = document.createElement('div');
+        infoTable.className = 'info-table';
+        
+        // 左侧字段名
+        const fields = ['物料名称', '规格型号', '单位'];
+        // 右侧对应的值
+        const values = [data.rawMaterialName, data.spec, data.unit];
+        
+        for (let i = 0; i < fields.length; i++) {
+            const leftDiv = document.createElement('div');
+            leftDiv.className = 'field-name';
+            leftDiv.innerText = fields[i];
+            infoTable.appendChild(leftDiv);
+            
+            const rightDiv = document.createElement('div');
+            rightDiv.className = 'field-value';
+            rightDiv.innerText = values[i];
+            infoTable.appendChild(rightDiv);
+        }
+        
+        card.appendChild(infoTable);
+        return card;
+    }
+    
+    // 渲染所有条形码 (CODE128, 明文显示物料编码)
+    function renderAllBarcodes() {
+        const allCanvas = document.querySelectorAll('.barcode-canvas');
+        if (!allCanvas.length) return;
+        
+        allCanvas.forEach(canvas => {
+            const barcodeValue = canvas.getAttribute('data-barcode-val');
+            if (barcodeValue && barcodeValue.trim() !== '') {
+                try {
+                    JsBarcode(canvas, barcodeValue, {
+                        format: "CODE128",
+                        width: 1.2,
+                        height: 26,           // 条形码高度适应14mm区域
+                        displayValue: true,
+                        fontSize: 8,
+                        textMargin: 1,
+                        margin: 1,
+                        background: "#ffffff",
+                        lineColor: "#000000"
+                    });
+                } catch (err) {
+                    console.warn(`条形码生成失败: ${barcodeValue}`, err);
+                    const ctx = canvas.getContext('2d');
+                    if (ctx) {
+                        ctx.font = "7px monospace";
+                        ctx.fillStyle = "#b91c1c";
+                        ctx.fillText(barcodeValue, 4, 15);
+                    }
+                }
+            } else {
+                const ctx = canvas.getContext('2d');
+                if (ctx) {
+                    ctx.font = "7px sans-serif";
+                    ctx.fillStyle = "#999";
+                    ctx.fillText("无编码", 6, 15);
+                }
+            }
+        });
+    }
+    
+    // 刷新分页展示
+    function refreshPages(pages) {
+        renderAllPapers(pages);
+    }
+    
+    // ---------- 按钮事件绑定 ----------
+    document.getElementById('importBtn').addEventListener('click', () => {
+        const fileInput = document.getElementById('excelUpload');
+        if (!fileInput.files || fileInput.files.length === 0) {
+            alert("请先选择Excel文件（.xlsx, .xls）");
+            return;
+        }
+        const file = fileInput.files[0];
+        parseExcelAndGenerate(file);
+    });
+    
+    document.getElementById('printBtn').addEventListener('click', () => {
+        const container = document.getElementById('previewContainer');
+        if (!container.querySelector('.paper')) {
+            alert("没有标签数据，请先导入Excel生成标签。");
+            return;
+        }
+        window.print();
+    });
+    
+    // 生成标准示例Excel模板（包含需求字段：物料编码、原材料名称、规格、单位）
+    function downloadSampleExcel() {
+        const sampleRows = [
+            ["物料编码", "原材料名称", "规格", "单位", "备注(可选)"],
+            ["60230049", "柔性吊带", "3T*6m", "根", "示例1"],
+            ["60230050", "扁平吊带", "5T*8m", "条", "加强型"],
+            ["60230051", "圆型吊带", "2T*4m", "根", "耐磨"],
+            ["B241001", "尼龙吊带", "10T*12m", "套", "工业级"],
+            ["C990822", "合成纤维吊带", "8T*10m", "根", "高强"]
+        ];
+        const ws = XLSX.utils.aoa_to_sheet(sampleRows);
+        const wb = XLSX.utils.book_new();
+        XLSX.utils.book_append_sheet(wb, ws, "华创标签模板");
+        XLSX.writeFile(wb, "华创新材_标签模板.xlsx");
+    }
+    document.getElementById('downloadSampleBtn').addEventListener('click', downloadSampleExcel);
+    
+    // 文件选择后自动触发导入
+    document.getElementById('excelUpload').addEventListener('change', (e) => {
+        if (e.target.files && e.target.files.length > 0) {
+            const file = e.target.files[0];
+            parseExcelAndGenerate(file);
+        }
+    });
+    
+    console.log("✅ 标签系统已启动 | Logo + 条形码 + 三字段表格 | 纸张90×120mm 每页3标签 | CODE128明文");
+</script>
+</body>
+</html>

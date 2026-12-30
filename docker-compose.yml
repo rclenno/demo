@@ -1,0 +1,27 @@
+services:
+  warehouse:
+    build: .
+    image: warehouse-app:latest
+    restart: unless-stopped
+    ports:
+      - "${PORT:-8000}:8000"
+    volumes:
+      - warehouse_data:/app/data
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      TZ: Asia/Shanghai
+      WAREHOUSE_DB_PATH: /app/data/warehouse.db
+      SECRET_KEY_FILE: /app/data/.secret_key
+      BACKUP_DIR: /app/data/backups
+      UPLOAD_FOLDER: /app/data/uploads
+    healthcheck:
+      test: ["CMD", "python", "-c", "import sys,urllib.request; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/api/ping', timeout=3).status==200 else 1)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+
+volumes:
+  warehouse_data:

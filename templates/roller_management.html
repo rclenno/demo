@@ -1,0 +1,539 @@
+{% extends "base.html" %}
+
+{% block content %}
+<link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0-beta3/css/all.min.css" rel="stylesheet">
+<style>
+    body { background-color: #f8f9fc; font-size: 14px; }
+    .card { margin-bottom: 20px; box-shadow: 0 0.125rem 0.25rem rgba(0,0,0,0.075); }
+    .card-header { background-color: #f1f3f5; font-weight: bold; }
+    .table-container { max-height: 450px; overflow-y: auto; }
+    .table th { position: sticky; top: 0; background-color: #e9ecef; z-index: 10; }
+    .table td { vertical-align: middle; }
+    .btn-group-sm > .btn, .btn-sm { margin: 0 2px; }
+    .search-bar { margin-bottom: 15px; }
+    .status-badge { padding: 3px 8px; border-radius: 20px; font-size: 12px; }
+    .status-available { background-color: #d4edda; color: #155724; }
+    .status-grinding_wait { background-color: #fff3cd; color: #856404; }
+    .nav-tabs .nav-link { font-weight: 500; }
+    .modal-lg { max-width: 800px; }
+</style>
+<div class="container-fluid px-4 py-3">
+    <h2 class="mb-4"><i class="fas fa-roller me-2"></i>胶辊管理</h2>
+    
+    <!-- 操作工具栏 -->
+    <div class="row mb-3">
+        <div class="col-md-6">
+            <div class="btn-group">
+                <button class="btn btn-primary" id="importBtn"><i class="fas fa-upload"></i> 导入Excel</button>
+                <button class="btn btn-success" id="addDataBtn"><i class="fas fa-plus"></i> 新增数据</button>
+            </div>
+        </div>
+        <div class="col-md-6 text-end">
+            <input type="text" id="globalSearch" class="form-control w-50 d-inline-block" placeholder="全局搜索编号/名称/规格...">
+        </div>
+    </div>
+
+    <!-- Tab 页签 -->
+    <ul class="nav nav-tabs" id="mainTab" role="tablist">
+        <li class="nav-item" role="presentation">
+            <button class="nav-link active" id="roller-tab" data-bs-toggle="tab" data-bs-target="#rollerPanel" type="button" role="tab">胶辊一览表</button>
+        </li>
+        <li class="nav-item" role="presentation">
+            <button class="nav-link" id="running-tab" data-bs-toggle="tab" data-bs-target="#runningPanel" type="button" role="tab">上机记录表</button>
+        </li>
+        <li class="nav-item" role="presentation">
+            <button class="nav-link" id="grinding-tab" data-bs-toggle="tab" data-bs-target="#grindingPanel" type="button" role="tab">送磨明细表</button>
+        </li>
+    </ul>
+    
+    <div class="tab-content mt-3">
+        <!-- 胶辊一览表 -->
+        <div class="tab-pane fade show active" id="rollerPanel" role="tabpanel">
+            <div class="card">
+                <div class="card-header d-flex justify-content-between align-items-center">
+                    <span><i class="fas fa-list"></i> 胶辊库存列表 (可用/待磨)</span>
+                    <div>
+                        <button class="btn btn-sm btn-warning" id="rollerStartUsingBtn"><i class="fas fa-play"></i> 上机</button>
+                        <button class="btn btn-sm btn-info" id="rollerSendGrindBtn"><i class="fas fa-tools"></i> 送磨</button>
+                        <button class="btn btn-sm btn-secondary" id="rollerMaintainBtn"><i class="fas fa-edit"></i> 维护</button>
+                        <button class="btn btn-sm btn-danger" id="rollerDeleteBtn"><i class="fas fa-trash"></i> 删除</button>
+                        <button class="btn btn-sm btn-success" id="exportRollerBtn"><i class="fas fa-file-excel"></i> 导出Excel</button>
+                    </div>
+                </div>
+                <div class="table-container">
+                    <table class="table table-bordered table-hover" id="rollerTable">
+                        <thead>
+                            <tr><th><input type="checkbox" id="selectAllRoller"></th><th>编号</th><th>名称</th><th>规格</th><th>领用日期</th><th>研磨次数</th><th>是否合格</th><th>硬度</th><th>圆跳动</th><th>直线度</th><th>粗糙度</th><th>胶层厚度</th><th>表面质量</th><th>领用人</th><th>备注1</th><th>备注2</th><th>抽检图</th><th>状态</th></tr>
+                        </thead>
+                        <tbody id="rollerTbody"></tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+        
+        <!-- 上机记录表 -->
+        <div class="tab-pane fade" id="runningPanel" role="tabpanel">
+            <div class="card">
+                <div class="card-header d-flex justify-content-between">
+                    <span><i class="fas fa-clock"></i> 机台在用胶辊</span>
+                    <div>
+                        <button class="btn btn-sm btn-danger" id="runningStopUsingBtn"><i class="fas fa-stop"></i> 下机</button>
+                        <button class="btn btn-sm btn-secondary" id="runningMaintainBtn"><i class="fas fa-edit"></i> 维护</button>
+                    </div>
+                </div>
+                <div class="table-container">
+                    <table class="table table-bordered" id="runningTable">
+                        <thead><tr><th><input type="checkbox" id="selectAllRunning"></th><th>编号</th><th>名称</th><th>规格</th><th>机台</th><th>责任人</th><th>上机时间</th><th>理论下机时间</th><th>运行时长(天)</th><th>超期时长(天)</th></tr></thead>
+                        <tbody id="runningTbody"></tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+        
+        <!-- 送磨明细表 -->
+        <div class="tab-pane fade" id="grindingPanel" role="tabpanel">
+            <div class="card">
+                <div class="card-header d-flex justify-content-between">
+                    <span><i class="fas fa-industry"></i> 机加工待磨胶辊</span>
+                    <div>
+                        <button class="btn btn-sm btn-success" id="grindingTakeMaterialBtn"><i class="fas fa-hand-holding-heart"></i> 取料</button>
+                        <button class="btn btn-sm btn-secondary" id="grindingMaintainBtn"><i class="fas fa-edit"></i> 维护</button>
+                    </div>
+                </div>
+                <div class="table-container">
+                    <table class="table table-bordered" id="grindingTable">
+                        <thead><tr><th><input type="checkbox" id="selectAllGrinding"></th><th>编号</th><th>名称</th><th>规格</th><th>送磨日期</th><th>研磨时长(天)</th><th>当前研磨次数</th></tr></thead>
+                        <tbody id="grindingTbody"></tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- 模态框：上机弹窗 -->
+<div class="modal fade" id="startUsingModal" tabindex="-1">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <div class="modal-header"><h5 class="modal-title">上机信息</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+            <div class="modal-body">
+                <div class="mb-3"><label>机台</label><input type="text" id="machineNo" class="form-control"></div>
+                <div class="mb-3"><label>责任人</label><input type="text" id="responsiblePerson" class="form-control"></div>
+                <div class="mb-3"><label>上机时间</label><input type="datetime-local" id="startTime" class="form-control"></div>
+            </div>
+            <div class="modal-footer"><button class="btn btn-primary" id="confirmStartUsing">确认</button></div>
+        </div>
+    </div>
+</div>
+
+<!-- 模态框：取料抽检 -->
+<div class="modal fade" id="inspectModal" tabindex="-1">
+    <div class="modal-dialog modal-lg">
+        <div class="modal-content">
+            <div class="modal-header"><h5>抽检数据录入</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+            <div class="modal-body">
+                <div class="row"><div class="col-md-6"><label>胶面硬度极差</label><input id="inspect_hardness" class="form-control"></div>
+                <div class="col-md-6"><label>圆跳动(mm)</label><input id="inspect_runout" class="form-control"></div>
+                <div class="col-md-6"><label>直线度(mm)</label><input id="inspect_straightness" class="form-control"></div>
+                <div class="col-md-6"><label>粗糙度(RA)</label><input id="inspect_roughness" class="form-control"></div>
+                <div class="col-md-6"><label>胶层厚度(mm)</label><input id="inspect_thickness" class="form-control"></div>
+                <div class="col-md-6"><label>表面质量</label><input id="inspect_surface" class="form-control" placeholder="无龟裂/分层/针孔"></div>
+                <div class="col-md-6"><label>是否合格</label><select id="inspect_qualified" class="form-select"><option>合格</option><option>不合格</option></select></div>
+                <div class="col-md-6"><label>抽检图片</label><input type="file" id="inspect_image" class="form-control" accept="image/*"></div>
+                <div class="col-md-12 mt-3"><img id="inspect_image_preview" src="" class="img-fluid" style="max-height:180px; display:none; border:1px solid #ced4da; padding:4px; border-radius:4px;"></div></div>
+            </div>
+            <div class="modal-footer"><button class="btn btn-secondary" id="skipInspect">跳过抽检</button><button class="btn btn-primary" id="submitInspect">确认抽检</button></div>
+        </div>
+    </div>
+</div>
+
+<!-- 通用维护模态框 -->
+<div class="modal fade" id="maintainModal" tabindex="-1">
+    <div class="modal-dialog modal-lg">
+        <div class="modal-content">
+            <div class="modal-header"><h5>维护数据</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+            <div class="modal-body" id="maintainFormBody"></div>
+            <div class="modal-footer"><button class="btn btn-primary" id="submitMaintain">保存</button></div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+    let currentTab = 'roller';
+    let selectedRollerIds = [], selectedRunningIds = [], selectedGrindingIds = [];
+    let maintainTarget = null;
+    let inspectImageUrl = '';
+    let inspectImageUrls = [];
+
+    function renderImages(images) {
+        if (!images || !images.length) return '';
+        return images.map(url => `
+            <a href="${url}" target="_blank" class="me-1 d-inline-block mb-1">
+                <img src="${url}" style="max-height:60px; max-width:60px; object-fit:cover; border-radius:4px;">
+            </a>
+        `).join('');
+    }
+
+    function normalizeInspectionImages(r) {
+        if (Array.isArray(r.inspection_images)) return r.inspection_images;
+        if (r.inspection_images) return r.inspection_images;
+        if (r.inspection_image) {
+            try {
+                const parsed = JSON.parse(r.inspection_image);
+                return Array.isArray(parsed) ? parsed : [r.inspection_image];
+            } catch (e) {
+                return [r.inspection_image];
+            }
+        }
+        return [];
+    }
+
+    // 通用加载函数
+    function loadRollers() {
+        let search = $('#globalSearch').val();
+        $.get('/api/rollers', {search: search}, function(data) {
+            let html = '';
+            data.forEach(r => {
+                let statusClass = r.status === 'grinding_wait' ? 'status-grinding_wait' : 'status-available';
+                let statusText = r.status === 'grinding_wait' ? '待磨' : '可用';
+                const images = normalizeInspectionImages(r);
+                html += `<tr>
+                    <td><input type="checkbox" class="roller-check" value="${r.id}"></td>
+                    <td>${r.code}</td><td>${r.name}</td><td>${r.spec}</td><td>${r.receive_date}</td>
+                    <td>${r.grind_count}</td><td>${r.is_qualified}</td><td>${r.hardness}</td><td>${r.runout}</td><td>${r.straightness}</td>
+                    <td>${r.roughness}</td><td>${r.thickness}</td><td>${r.surface_quality}</td><td>${r.receiver}</td>
+                    <td>${r.remark1}</td><td>${r.remark2}</td><td>${renderImages(images)}</td><td><span class="status-badge ${statusClass}">${statusText}</span></td>
+                </tr>`;
+            });
+            $('#rollerTbody').html(html);
+        });
+    }
+    function loadRunningRecords() {
+        let search = $('#globalSearch').val();
+        $.get('/api/running-records', {search: search}, function(data) {
+            let html = '';
+            data.forEach(r => {
+                html += `<tr><td><input type="checkbox" class="running-check" value="${r.id}"></td>
+                    <td>${r.code}</td><td>${r.name}</td><td>${r.spec}</td><td>${r.machine_no}</td><td>${r.responsible_person}</td>
+                    <td>${r.start_time}</td><td>${r.theoretical_end_time}</td><td>${r.run_days}</td>
+                    <td style="color:${r.overdue_days ? 'red' : ''}">${r.overdue_days}</td></tr>`;
+            });
+            $('#runningTbody').html(html);
+        });
+    }
+    function loadGrindingDetails() {
+        let search = $('#globalSearch').val();
+        $.get('/api/grinding-details', {search: search}, function(data) {
+            let html = '';
+            data.forEach(d => {
+                html += `<tr><td><input type="checkbox" class="grinding-check" value="${d.id}"></td>
+                    <td>${d.code}</td><td>${d.name}</td><td>${d.spec}</td><td>${d.send_date}</td><td>${d.grinding_days}</td><td>${d.grind_count}</td></tr>`;
+            });
+            $('#grindingTbody').html(html);
+        });
+    }
+    function refreshAll() { loadRollers(); loadRunningRecords(); loadGrindingDetails(); }
+    
+    // 上机操作
+    $('#rollerStartUsingBtn').click(() => {
+        let ids = getSelectedIds('roller');
+        if(ids.length === 0) return alert('请勾选胶辊');
+        $('#startUsingModal').modal('show');
+        $('#confirmStartUsing').off().click(() => {
+            let machine = $('#machineNo').val();
+            let person = $('#responsiblePerson').val();
+            let startTimeRaw = $('#startTime').val();
+            let startTime = startTimeRaw ? startTimeRaw.replace('T', ' ') + ':00' : '';
+            if(!startTime) startTime = new Date().toISOString().slice(0,19).replace('T',' ');
+            $.ajax({
+                url: '/api/start-using',
+                type: 'POST',
+                contentType: 'application/json',
+                data: JSON.stringify({roller_ids: ids, machine_no: machine, responsible_person: person, start_time: startTime}),
+                success: () => {
+                    $('#startUsingModal').modal('hide');
+                    refreshAll();
+                }
+            });
+        });
+    });
+    // 下机操作
+    $('#runningStopUsingBtn').click(() => {
+        let ids = getSelectedIds('running');
+        if(ids.length === 0) return alert('请勾选上机记录');
+        if(confirm('确认下机？下机后胶辊状态将变为待磨')) {
+            $.ajax({
+                url: '/api/stop-using',
+                type: 'POST',
+                contentType: 'application/json',
+                data: JSON.stringify({record_ids: ids}),
+                success: () => refreshAll()
+            });
+        }
+    });
+    // 送磨操作
+    $('#rollerSendGrindBtn').click(() => {
+        let ids = getSelectedIds('roller');
+        if(ids.length === 0) return alert('请勾选胶辊');
+        // 前端简单校验待磨状态
+        let canSend = true;
+        $('#rollerTbody input:checked').each(function(){
+            let statusCell = $(this).closest('tr').find('td:last-child .status-badge').text();
+            if(statusCell !== '待磨') canSend = false;
+        });
+        if(!canSend) return alert('只有待磨状态的胶辊才能送磨');
+        if(confirm('确认送磨？送磨后胶辊将从库存移除，研磨次数+1')) {
+            $.ajax({
+                url: '/api/send-grinding',
+                type: 'POST',
+                contentType: 'application/json',
+                data: JSON.stringify({roller_ids: ids}),
+                success: () => refreshAll()
+            });
+        }
+    });
+    // 取料操作
+    let pendingGrindingIds = [];
+    $('#grindingTakeMaterialBtn').click(() => {
+        let ids = getSelectedIds('grinding');
+        if(ids.length === 0) return alert('请勾选送磨明细');
+        pendingGrindingIds = ids;
+        inspectImageUrl = '';
+        inspectImageUrls = [];
+        $('#inspect_image').val('');
+        $('#inspect_image_preview').hide().attr('src', '');
+        $('#inspectModal').modal('show');
+    });
+    $('#inspect_image').on('change', function() {
+        const files = Array.from(this.files || []);
+        if (!files.length) return;
+        inspectImageUrls = [];
+        const uploadNext = (index) => {
+            if (index >= files.length) {
+                if (inspectImageUrls.length) {
+                    $('#inspect_image_preview').attr('src', inspectImageUrls[0]).show();
+                }
+                return;
+            }
+            let formData = new FormData();
+            formData.append('file', files[index]);
+            $.ajax({
+                url: '/api/upload-image',
+                type: 'POST',
+                data: formData,
+                processData: false,
+                contentType: false,
+                success: function(res) {
+                    if(res.success && res.url) {
+                        inspectImageUrls.push(res.url);
+                        uploadNext(index + 1);
+                    } else {
+                        alert('图片上传失败');
+                    }
+                },
+                error: function() {
+                    alert('图片上传失败');
+                }
+            });
+        };
+        uploadNext(0);
+    });
+    $('#skipInspect').click(() => {
+        $.ajax({
+            url: '/api/take-material',
+            type: 'POST',
+            contentType: 'application/json',
+            data: JSON.stringify({detail_ids: pendingGrindingIds, is_inspect: false, inspect_data: {}}),
+            success: () => {
+                $('#inspectModal').modal('hide');
+                refreshAll();
+            }
+        });
+    });
+    $('#submitInspect').click(() => {
+        let inspectData = {
+            hardness: $('#inspect_hardness').val(),
+            runout: $('#inspect_runout').val(),
+            straightness: $('#inspect_straightness').val(),
+            roughness: $('#inspect_roughness').val(),
+            thickness: $('#inspect_thickness').val(),
+            surface_quality: $('#inspect_surface').val(),
+            is_qualified: $('#inspect_qualified').val(),
+            inspection_images: inspectImageUrls,
+            inspection_image: inspectImageUrls[0] || ''
+        };
+        $.ajax({
+            url: '/api/take-material',
+            type: 'POST',
+            contentType: 'application/json',
+            data: JSON.stringify({detail_ids: pendingGrindingIds, is_inspect: true, inspect_data: inspectData}),
+            success: () => {
+                $('#inspectModal').modal('hide');
+                refreshAll();
+            }
+        });
+    });
+    
+    // 维护功能（复杂：根据当前活跃表构建表单）
+    $('#rollerMaintainBtn').click(() => openMaintainDialog('roller'));
+    $('#runningMaintainBtn').click(() => openMaintainDialog('running'));
+    $('#grindingMaintainBtn').click(() => openMaintainDialog('grinding'));
+    $('#rollerDeleteBtn').click(() => {
+        let ids = getSelectedIds('roller');
+        if(ids.length && confirm('确认删除？')) {
+            ids.forEach(id => $.ajax({url:`/api/rollers/${id}`, type:'DELETE'}));
+            refreshAll();
+        }
+    });
+    
+    function openMaintainDialog(table) {
+        let ids = getSelectedIds(table);
+        if(ids.length !== 1) return alert('请勾选单行数据进行维护');
+        maintainTarget = {table, id: ids[0]};
+        if(table === 'roller') {
+            let row = $(`#rollerTbody input:checked`).closest('tr');
+            let cells = row.find('td');
+            // column indices: 0=checkbox, 1=code, 2=name, 3=spec, 4=receive_date, 5=grind_count, 
+            // 6=is_qualified, 7=hardness, 8=runout, 9=straightness, 10=roughness, 
+            // 11=thickness, 12=surface_quality, 13=receiver, 14=remark1, 15=remark2, 
+            // 16=inspection_image(img), 17=status
+            let formHtml = `<div class="row">`;
+            formHtml += `<div class="col-md-4"><label>编号</label><input id="m_code" class="form-control" value="${cells.eq(1).text()}"></div>`;
+            formHtml += `<div class="col-md-4"><label>名称</label><input id="m_name" class="form-control" value="${cells.eq(2).text()}"></div>`;
+            formHtml += `<div class="col-md-4"><label>规格</label><input id="m_spec" class="form-control" value="${cells.eq(3).text()}"></div>`;
+            formHtml += `<div class="col-md-4"><label>领用日期</label><input id="m_recdate" type="date" class="form-control" value="${cells.eq(4).text()}"></div>`;
+            formHtml += `<div class="col-md-4"><label>研磨次数</label><input id="m_grind_count" type="number" class="form-control" value="${cells.eq(5).text()}"></div>`;
+            formHtml += `<div class="col-md-4"><label>是否合格</label><select id="m_qualified" class="form-select"><option ${cells.eq(6).text()==='合格'?'selected':''}>合格</option><option ${cells.eq(6).text()==='不合格'?'selected':''}>不合格</option><option ${cells.eq(6).text()==='待测'?'selected':''}>待测</option></select></div>`;
+            formHtml += `<div class="col-md-4"><label>硬度极差</label><input id="m_hardness" class="form-control" value="${cells.eq(7).text()}"></div>`;
+            formHtml += `<div class="col-md-4"><label>圆跳动</label><input id="m_runout" class="form-control" value="${cells.eq(8).text()}"></div>`;
+            formHtml += `<div class="col-md-4"><label>直线度</label><input id="m_straightness" class="form-control" value="${cells.eq(9).text()}"></div>`;
+            formHtml += `<div class="col-md-4"><label>粗糙度</label><input id="m_roughness" class="form-control" value="${cells.eq(10).text()}"></div>`;
+            formHtml += `<div class="col-md-4"><label>胶层厚度</label><input id="m_thickness" class="form-control" value="${cells.eq(11).text()}"></div>`;
+            formHtml += `<div class="col-md-4"><label>表面质量</label><input id="m_surface" class="form-control" value="${cells.eq(12).text()}"></div>`;
+            formHtml += `<div class="col-md-4"><label>领用人</label><input id="m_receiver" class="form-control" value="${cells.eq(13).text()}"></div>`;
+            formHtml += `<div class="col-md-4"><label>备注1</label><input id="m_remark1" class="form-control" value="${cells.eq(14).text()}"></div>`;
+            formHtml += `<div class="col-md-8"><label>备注2</label><input id="m_remark2" class="form-control" value="${cells.eq(15).text()}"></div>`;
+            // inspection images - get from img src
+            let imgSrcs = [];
+            cells.eq(16).find('img').each(function() {
+                const src = $(this).attr('src');
+                if (src) imgSrcs.push(src);
+            });
+            formHtml += `<div class="col-md-12"><label>抽检图片URL（多张，逗号分隔）</label><textarea id="m_inspection_image" class="form-control" rows="3">${imgSrcs.join(',')}</textarea></div>`;
+            formHtml += `</div>`;
+            $('#maintainFormBody').html(formHtml);
+        } else if(table === 'running') {
+            let row = $(`#runningTbody input:checked`).closest('tr');
+            let cells = row.find('td');
+            $('#maintainFormBody').html(`<label>机台</label><input id="m_machine" class="form-control" value="${cells.eq(4).text()}">
+                                         <label>责任人</label><input id="m_person" class="form-control" value="${cells.eq(5).text()}">
+                                         <label>上机时间</label><input id="m_starttime" class="form-control" value="${cells.eq(6).text()}">`);
+        } else {
+            let row = $(`#grindingTbody input:checked`).closest('tr');
+            let cells = row.find('td');
+            $('#maintainFormBody').html(`<label>送磨日期</label><input id="m_senddate" class="form-control" value="${cells.eq(4).text()}">`);
+        }
+        $('#maintainModal').modal('show');
+    }
+    $('#submitMaintain').click(() => {
+        let {table, id} = maintainTarget;
+        let data = {};
+        if(table === 'roller') {
+            data = {
+                receive_date: $('#m_recdate').val(),
+                code: $('#m_code').val(),
+                name: $('#m_name').val(),
+                spec: $('#m_spec').val(),
+                grind_count: parseInt($('#m_grind_count').val()) || 0,
+                is_qualified: $('#m_qualified').val(),
+                hardness: $('#m_hardness').val(),
+                runout: $('#m_runout').val(),
+                straightness: $('#m_straightness').val(),
+                roughness: $('#m_roughness').val(),
+                thickness: $('#m_thickness').val(),
+                surface_quality: $('#m_surface').val(),
+                receiver: $('#m_receiver').val(),
+                remark1: $('#m_remark1').val(),
+                remark2: $('#m_remark2').val(),
+                inspection_images: $('#m_inspection_image').val().split(',').map(s => s.trim()).filter(Boolean),
+                inspection_image: $('#m_inspection_image').val().split(',')[0]?.trim() || '',
+            };
+            $.ajax({url:`/api/rollers/${id}`, type:'PUT', contentType:'application/json', data:JSON.stringify(data)});
+        } else if(table === 'running') {
+            data = { machine_no: $('#m_machine').val(), responsible_person: $('#m_person').val(), start_time: $('#m_starttime').val() };
+            $.ajax({url:`/api/maintain-running/${id}`, type:'PUT', contentType:'application/json', data:JSON.stringify(data)});
+        } else {
+            data = { send_date: $('#m_senddate').val() };
+            $.ajax({url:`/api/maintain-grinding/${id}`, type:'PUT', contentType:'application/json', data:JSON.stringify(data)});
+        }
+        $('#maintainModal').modal('hide');
+        refreshAll();
+    });
+    
+    // 导入Excel
+    $('#importBtn').click(() => {
+        let input = $('<input type="file" accept=".xlsx,.xls">');
+        input.on('change', function(e) {
+            let file = e.target.files[0];
+            let tableType = prompt('导入到哪个表？输入 roller 或 running');
+            if(!tableType) return;
+            let formData = new FormData();
+            formData.append('file', file);
+            formData.append('table_type', tableType);
+            $.ajax({url:'/api/import-excel', type:'POST', data:formData, processData:false, contentType:false, success:()=>refreshAll()});
+        });
+        input.click();
+    });
+    
+    // 新增数据弹窗简化（统一对胶辊一览表新增）
+    $('#addDataBtn').click(() => {
+        let html = `<div class="mb-2"><label>编号</label><input id="new_code" class="form-control" onblur="fetchNameSpec()"></div>
+                    <div class="mb-2"><label>名称</label><input id="new_name" class="form-control"></div>
+                    <div class="mb-2"><label>规格</label><input id="new_spec" class="form-control"></div>
+                    <div class="mb-2"><label>领用日期</label><input id="new_recdate" type="date" class="form-control"></div>`;
+        $('#maintainFormBody').html(html);
+        $('#maintainModal .modal-title').text('新增胶辊');
+        $('#maintainModal').modal('show');
+        $('#submitMaintain').off().click(() => {
+            let data = {
+                code: $('#new_code').val(),
+                name: $('#new_name').val(),
+                spec: $('#new_spec').val(),
+                receive_date: $('#new_recdate').val() || new Date().toISOString().slice(0,10),
+                is_qualified: '合格'
+            };
+            $.ajax({
+                url: '/api/rollers',
+                type: 'POST',
+                contentType: 'application/json',
+                data: JSON.stringify(data),
+                success: () => refreshAll()
+            });
+            $('#maintainModal').modal('hide');
+        });
+    });
+    
+    // 导出Excel
+    $('#exportRollerBtn').click(() => {
+        window.location.href = '/api/export-roller-report';
+    });
+    
+    // 辅助函数
+    function getSelectedIds(table) {
+        let ids = [];
+        if(table === 'roller') $('.roller-check:checked').each(function(){ ids.push($(this).val()); });
+        if(table === 'running') $('.running-check:checked').each(function(){ ids.push($(this).val()); });
+        if(table === 'grinding') $('.grinding-check:checked').each(function(){ ids.push($(this).val()); });
+        return ids;
+    }
+    $(document).on('change', '#selectAllRoller', function(){ $('.roller-check').prop('checked', this.checked); });
+    $(document).on('change', '#selectAllRunning', function(){ $('.running-check').prop('checked', this.checked); });
+    $(document).on('change', '#selectAllGrinding', function(){ $('.grinding-check').prop('checked', this.checked); });
+    $('#globalSearch').on('input', refreshAll);
+    $('a[data-bs-toggle="tab"]').on('shown.bs.tab', function(e){ refreshAll(); });
+    refreshAll();
+    window.fetchNameSpec = function() { /* 可调用后端自动带出 */ }
+</script>
+{% endblock %}

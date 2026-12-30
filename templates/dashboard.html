@@ -1,0 +1,519 @@
+{% extends "base.html" %}
+{% block content %}
+<style>
+    /* 紧凑卡片样式 */
+    .compact-card .card-body {
+        padding: 0.15rem 0.3rem;
+    }
+    .compact-card .card-title {
+        font-size: 0.8rem;
+        margin-bottom: 0.2rem;
+        font-weight: 600;
+    }
+    .compact-card .display-6 {
+        font-size: 1.3rem;
+        line-height: 1.2;
+        font-weight: 500;
+    }
+    .compact-card {
+        min-height: 60px;
+    }
+    .bg-defective {
+        background-color: #dc3545 !important;
+    }
+    /* 排班滚动条 */
+    .worker-scroll {
+        background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+        border-radius: 10px;
+        padding: 12px 20px;
+        overflow: hidden;
+        position: relative;
+        color: white;
+        min-height: 52px;
+    }
+    .worker-scroll .scroll-inner {
+        display: flex;
+        align-items: center;
+        white-space: nowrap;
+        animation: scrollWorkers 30s linear infinite;
+        width: max-content;
+    }
+    .worker-scroll .scroll-inner:hover {
+        animation-play-state: paused;
+    }
+    .worker-item {
+        display: inline-flex;
+        align-items: center;
+        background: rgba(255,255,255,0.15);
+        border-radius: 20px;
+        padding: 4px 14px 4px 10px;
+        margin: 0 12px;
+        font-size: 0.95rem;
+        backdrop-filter: blur(4px);
+    }
+    .worker-item .avatar {
+        width: 28px; height: 28px;
+        border-radius: 50%;
+        background: rgba(255,255,255,0.3);
+        display: flex; align-items: center; justify-content: center;
+        margin-right: 8px;
+        font-size: 0.8rem;
+        font-weight: bold;
+    }
+    .worker-item .shift-badge {
+        font-size: 0.7rem;
+        background: rgba(255,255,255,0.25);
+        padding: 1px 6px;
+        border-radius: 8px;
+        margin-left: 6px;
+    }
+    .worker-scroll .scroll-label {
+        display: inline-flex;
+        align-items: center;
+        font-weight: bold;
+        margin-right: 10px;
+    }
+    @keyframes scrollWorkers {
+        0% { transform: translateX(0); }
+        100% { transform: translateX(-50%); }
+    }
+    .no-workers {
+        color: rgba(255,255,255,0.7);
+        font-size: 0.9rem;
+    }
+    /* 库存消息滚动条 */
+    .notice-scroll {
+        background: linear-gradient(135deg, #f093fb 0%, #f5576c 100%);
+        border-radius: 10px;
+        padding: 10px 20px;
+        overflow: hidden;
+        position: relative;
+        color: white;
+        min-height: 48px;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+    }
+    .notice-scroll .notice-viewport {
+        flex: 1;
+        overflow: hidden;
+        white-space: nowrap;
+    }
+    .notice-scroll .notice-inner {
+        display: inline-flex;
+        align-items: center;
+        white-space: nowrap;
+        animation: scrollNotices 40s linear infinite;
+        width: max-content;
+    }
+    .notice-scroll:hover .notice-inner {
+        animation-play-state: paused;
+    }
+    .notice-scroll .notice-label {
+        display: inline-flex;
+        align-items: center;
+        font-weight: bold;
+        margin-right: 12px;
+    }
+    .notice-item {
+        display: inline-flex;
+        align-items: center;
+        background: rgba(255,255,255,0.15);
+        border-radius: 16px;
+        padding: 3px 12px;
+        margin: 0 10px;
+        font-size: 0.9rem;
+        backdrop-filter: blur(4px);
+    }
+    .notice-item .notice-badge {
+        font-size: 0.7rem;
+        padding: 1px 6px;
+        border-radius: 8px;
+        margin-right: 6px;
+        color: white;
+    }
+    .notice-sep { opacity: 0.5; margin: 0 2px; }
+    .notice-scroll .notice-more {
+        color: white;
+        text-decoration: none;
+        font-size: 0.85rem;
+        font-weight: bold;
+        white-space: nowrap;
+        background: rgba(255,255,255,0.18);
+        padding: 4px 10px;
+        border-radius: 14px;
+    }
+    .notice-scroll .notice-more:hover { background: rgba(255,255,255,0.3); }
+    .no-notices { color: rgba(255,255,255,0.85); font-size: 0.9rem; }
+    @keyframes scrollNotices {
+        0% { transform: translateX(0); }
+        100% { transform: translateX(-50%); }
+    }
+</style>
+
+<!-- ========== 库存消息滚动条 ========== -->
+<div class="notice-scroll mb-3" id="noticeScroll">
+    <span class="notice-label"><i class="bi bi-exclamation-triangle-fill"></i> 库存提醒:</span>
+    <div class="notice-viewport">
+        <div class="notice-inner" id="noticeInner">
+            {% if dashboard_notifications and dashboard_notifications|length > 0 %}
+                {% for n in dashboard_notifications %}{% for _ in [1, 2] %}
+                <span class="notice-item">
+                    {% if n.level == 'empty' %}
+                        <span class="notice-badge bg-danger">已用完</span>
+                    {% elif n.level == 'low' %}
+                        <span class="notice-badge bg-warning text-dark">不足10</span>
+                    {% else %}
+                        <span class="notice-badge bg-secondary">通知</span>
+                    {% endif %}
+                    {{ n.content }}
+                </span>
+                {% endfor %}{% endfor %}
+            {% else %}
+                <span class="no-notices">暂无库存提醒消息</span>
+            {% endif %}
+        </div>
+    </div>
+    <a href="{{ url_for('notifications') }}" class="notice-more">消息中心 <i class="bi bi-arrow-right"></i></a>
+</div>
+
+<!-- ========== 排班人员滚动条 ========== -->
+<div class="worker-scroll mb-3" id="workerScroll">
+    <div class="scroll-inner" id="scrollInner">
+        <span class="scroll-label"><i class="bi bi-people-fill"></i> 联系人:</span>
+    </div>
+</div>
+
+<div class="d-flex justify-content-between align-items-center flex-wrap">
+    <h2>库存仪表板</h2>
+    <div class="d-flex gap-2 mt-2 mt-sm-0">
+        <a href="/app-download" class="btn btn-outline-primary">
+            <i class="bi bi-phone"></i> App下载
+        </a>
+        <button class="btn btn-success" onclick="window.location.href='/api/export-stock-report'">
+            <i class="bi bi-file-earmark-excel"></i> 导出报表
+        </button>
+    </div>
+</div>
+
+<div class="row mt-3">
+    <div class="col-md-3">
+        <div class="card text-white bg-primary mb-3 compact-card">
+            <div class="card-body">
+                <h5 class="card-title">总库存</h5>
+                <p class="card-text display-6" id="totalQty">-</p>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-3">
+        <div class="card text-white bg-success mb-3 compact-card">
+            <div class="card-body">
+                <h5 class="card-title">本月入库</h5>
+                <p class="card-text display-6" id="monthInboundTotal">-</p>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-3">
+        <div class="card text-white bg-danger mb-3 compact-card">
+            <div class="card-body">
+                <h5 class="card-title">本月出库</h5>
+                <p class="card-text display-6" id="monthOutboundTotal">-</p>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-3">
+        <div class="card text-white bg-info mb-3 compact-card">
+            <div class="card-body">
+                <h5 class="card-title">可用胶辊</h5>
+                <p class="card-text display-6" id="availableRollerQty">-</p>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="row mt-4">
+    <div class="col-12 col-md-6">
+        <div class="card">
+            <div class="card-header">车间库存</div>
+            <div class="card-body">
+                <canvas id="workshopChart" width="100%" height="35"></canvas>
+            </div>
+        </div>
+    </div>
+    <div class="col-12 col-md-6">
+        <div class="card">
+            <div class="card-header">本月出入库柱形图</div>
+            <div class="card-body">
+                <canvas id="trendChart" width="100%" height="35"></canvas>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="row mt-4">
+    <div class="col-12 col-md-6">
+        <div class="card">
+            <div class="card-header">胶辊状态分布</div>
+            <div class="card-body">
+                <canvas id="rollerChart" width="100%" height="35"></canvas>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- 库位分布图（保持不变） -->
+<div class="row mt-4">
+    <div class="col-12">
+        <div class="card">
+            <div class="card-header">
+                <i class="bi bi-map"></i> 库位分布
+                <span class="float-end"><small class="text-muted">鼠标滚轮滚动查看全部</small></span>
+            </div>
+            <div class="card-body" style="height: 500px; overflow-y: auto;">
+                <div id="locationMapContainer" class="row"></div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels@2.0.0/dist/chartjs-plugin-datalabels.min.js"></script>
+
+<script>
+$(document).ready(function() {
+    function loadDashboard() {
+        $.get('/api/chart-data')
+            .done(function(data) {
+                // 更新卡片
+                $('#totalQty').text(data.total_qty.toLocaleString());
+                $('#monthInboundTotal').text(data.month_inbound_total.toLocaleString());
+                $('#monthOutboundTotal').text(data.month_outbound_total.toLocaleString());
+                $('#defectiveQty').text(data.total_defective_qty.toLocaleString());
+
+                // ========== 车间库存柱状图（数据标签始终显示） ==========
+                var ctx1 = document.getElementById('workshopChart').getContext('2d');
+                new Chart(ctx1, {
+                    type: 'bar',
+                    data: {
+                        labels: ['生箔一车间', '生箔二车间', '分切一车间', '分切二车间', '不良库存'],
+                        datasets: [{
+                            label: '库存量',
+                            data: [data.sf1_qty, data.sf2_qty, data.fq1_qty, data.fq2_qty, data.total_defective_qty],
+                            backgroundColor: ['#0d6efd', '#0dcaf0', '#198754', '#ffc107', '#dc3545']
+                        }]
+                    },
+                    options: {
+                        responsive: true,
+                        maintainAspectRatio: true,
+                        plugins: {
+                            // 启用数据标签插件
+                            datalabels: {
+                                anchor: 'end',      // 标签锚点在柱子顶部外侧
+                                align: 'top',       // 对齐方式
+                                offset: 2,          // 偏移量
+                                color: '#333',
+                                font: { weight: 'bold', size: 12 },
+                                formatter: (value) => value !== undefined && value !== null ? value : ''
+                            },
+                            legend: { position: 'top' },
+                            tooltip: { enabled: true }
+                        },
+                        // 确保图表本身不裁剪标签
+                        layout: {
+                            padding: { top: 20 }
+                        }
+                    }
+                });
+
+                // ========== 本月出入库柱形图（数据标签始终显示） ==========
+                var ctx2 = document.getElementById('trendChart').getContext('2d');
+                new Chart(ctx2, {
+                    type: 'bar',
+                    data: {
+                        labels: data.dates,
+                        datasets: [
+                            { 
+                                label: '入库', 
+                                data: data.inbound_data, 
+                                backgroundColor: 'rgba(40, 167, 69, 0.7)',
+                                borderColor: 'rgba(40, 167, 69, 1)',
+                                borderWidth: 1
+                            },
+                            { 
+                                label: '出库', 
+                                data: data.outbound_data, 
+                                backgroundColor: 'rgba(220, 53, 69, 0.7)',
+                                borderColor: 'rgba(220, 53, 69, 1)',
+                                borderWidth: 1
+                            }
+                        ]
+                    },
+                    options: {
+                        responsive: true,
+                        maintainAspectRatio: true,
+                        plugins: {
+                            datalabels: {
+                                anchor: 'end',
+                                align: 'top',
+                                offset: 4,
+                                formatter: (value) => value,
+                                color: (context) => {
+                                    // 入库数据集索引0 -> 绿色，出库索引1 -> 红色
+                                    return context.datasetIndex === 0 ? 'green' : 'red';
+                                },
+                                font: { weight: 'bold', size: 11 }
+                            },
+                            tooltip: { callbacks: { label: (context) => `${context.dataset.label}: ${context.raw}` } }
+                        },
+                        layout: {
+                            padding: { top: 20 }
+                        }
+                    }
+                });
+            })
+            .fail(function(xhr) {
+                console.error('加载仪表板数据失败', xhr);
+                $('#totalQty').text('错误');
+                $('#monthInboundTotal').text('错误');
+                $('#monthOutboundTotal').text('错误');
+                $('#defectiveQty').text('错误');
+                alert('无法加载仪表板数据，请检查网络或联系管理员');
+            });
+    }
+
+    // 库位分布加载函数（保持不变）
+    function loadLocationMap() {
+        const container = $('#locationMapContainer');
+        container.html('<div class="col-12 text-center">加载中...</div>');
+        $.get('/api/location-map')
+            .done(function(data) {
+                if (!data || data.length === 0) {
+                    container.html('<div class="col-12 text-center text-muted">暂无库位分布数据，请先进行入库或移库操作，并在交易中填写库位。</div>');
+                    return;
+                }
+                let html = '';
+                data.forEach(group => {
+                    const isSubArea = group.major.includes('-') && group.major.split('-').length === 2;
+                    html += `
+                        <div class="col-md-6 col-lg-4 mb-3">
+                            <div class="card h-100 ${isSubArea ? 'border-success' : 'border-primary'}">
+                                <div class="card-header ${isSubArea ? 'bg-success text-white' : 'bg-primary text-white'}">
+                                    <strong>${escapeHtml(group.major)}</strong>
+                                    ${isSubArea ? '<span class="badge bg-light text-dark ms-2"></span>' : '<span class="badge bg-light text-dark ms-2">区域库位</span>'}
+                                </div>
+                                <div class="card-body p-2" style="max-height: 300px; overflow-y: auto;">
+                                    <ul class="list-group list-group-flush">
+                    `;
+                    group.items.forEach(item => {
+                        html += `
+                            <li class="list-group-item d-flex justify-content-between align-items-start">
+                                <div>
+                                    <span class="badge bg-secondary me-1">${escapeHtml(item.material_code)}</span>
+                                    ${escapeHtml(item.material_name)}
+                                    <small class="text-muted d-block">${escapeHtml(item.spec || '')}</small>
+                                </div>
+                                <span class="badge bg-info rounded-pill">${escapeHtml(item.location)}: ${item.quantity}</span>
+                            </li>
+                        `;
+                    });
+                    html += `</ul></div></div></div>`;
+                });
+                container.html(html);
+            })
+            .fail(function(xhr) {
+                console.error('库位分布加载失败', xhr);
+                container.html('<div class="col-12 text-center text-danger">加载失败，请检查网络或联系管理员</div>');
+            });
+    }
+
+    function escapeHtml(str) {
+        if (!str) return '';
+        return str.replace(/[&<>]/g, function(m) {
+            if (m === '&') return '&amp;';
+            if (m === '<') return '&lt;';
+            if (m === '>') return '&gt;';
+            return m;
+        });
+    }
+
+    // 加载胶辊统计数据
+    function loadRollerData() {
+        $.get('/api/roller-chart-data')
+            .done(function(data) {
+                $('#availableRollerQty').text(data.available.toLocaleString());
+                
+                // 胶辊状态分布柱状图
+                var ctx3 = document.getElementById('rollerChart').getContext('2d');
+                new Chart(ctx3, {
+                    type: 'bar',
+                    data: {
+                        labels: ['可用胶辊', '在机胶辊', '待送磨胶辊', '已送磨胶辊'],
+                        datasets: [{
+                            label: '数量',
+                            data: [data.available, data.running, data.grinding_wait, data.grinding],
+                            backgroundColor: ['#0d6efd', '#198754', '#ffc107', '#dc3545']
+                        }]
+                    },
+                    options: {
+                        responsive: true,
+                        maintainAspectRatio: true,
+                        plugins: {
+                            datalabels: {
+                                anchor: 'end',
+                                align: 'top',
+                                offset: 2,
+                                color: '#333',
+                                font: { weight: 'bold', size: 12 },
+                                formatter: (value) => value !== undefined && value !== null ? value : ''
+                            },
+                            legend: { position: 'top' },
+                            tooltip: { enabled: true }
+                        },
+                        layout: {
+                            padding: { top: 20 }
+                        }
+                    }
+                });
+            })
+            .fail(function() {
+                $('#availableRollerQty').text('错误');
+            });
+    }
+
+    // 加载今日排班人员
+    function loadTodaySchedule() {
+        $.get('/api/schedule/today')
+            .done(function(data) {
+                var inner = $('#scrollInner');
+                var html = '<span class="scroll-label"><i class="bi bi-people-fill"></i> 联系人:</span>';
+                if (!data || data.length === 0) {
+                    html += '<span class="no-workers">暂无排班数据</span>';
+                } else {
+                    // 复制一份用于无缝滚动
+                    var items = '';
+                    data.forEach(function(w) {
+                        var initial = w.worker_name ? w.worker_name.charAt(0) : '?';
+                        var shiftHtml = w.shift ? `<span class="shift-badge">${escapeHtml(w.shift)}</span>` : '';
+                        items += `<span class="worker-item">
+                            <span class="avatar">${initial}</span>
+                            ${escapeHtml(w.worker_name)}
+                            ${shiftHtml}
+                        </span>`;
+                    });
+                    // html += items + items; // 双份实现无缝滚动
+                    html += items; 
+                }
+                inner.html(html);
+            })
+            .fail(function() {
+                $('#scrollInner').html('<span class="scroll-label"><i class="bi bi-people-fill"></i> 今日上班:</span><span class="no-workers">加载失败</span>');
+            });
+    }
+
+    loadDashboard();
+    loadLocationMap();
+    loadRollerData();
+    loadTodaySchedule();
+});
+</script>
+{% endblock %}

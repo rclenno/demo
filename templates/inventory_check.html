@@ -1,0 +1,480 @@
+{% extends "base.html" %}
+{% block content %}
+<style>
+    .scanner-input { font-family: monospace; font-size: 1.2rem; }
+    .detail-table { max-height: 400px; overflow-y: auto; }
+    .current-item-card { background-color: #f8f9fa; border-left: 4px solid #0d6efd; }
+</style>
+<h2>库存盘点</h2>
+<div class="row">
+    <div class="col-md-4">
+        <div class="card">
+            <div class="card-header">创建盘点单</div>
+            <div class="card-body">
+                <button class="btn btn-primary w-100 mb-2" id="btnFullCheck">全部盘点</button>
+                <button class="btn btn-info w-100" id="btnSpotCheck">抽盘</button>
+                <div id="createMsg" class="mt-2 small text-muted"></div>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-8">
+        <div class="card">
+            <div class="card-header">盘点单列表</div>
+            <div class="card-body" style="max-height: 400px; overflow-y: auto;">
+                <table class="table table-sm table-bordered">
+                    <thead><tr><th>单号</th><th>类型</th><th>状态</th><th>创建时间</th><th>进度</th><th>操作</th></tr></thead>
+                    <tbody id="checkListBody">
+                        <tr><td colspan="6" class="text-center">加载中...</td></tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- 盘点录入模态框（优化自动提交） -->
+<div class="modal fade" id="countModal" tabindex="-1" data-bs-backdrop="static">
+    <div class="modal-dialog modal-lg">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title">盘点录入 - <span id="modalCheckNo"></span></h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <input type="hidden" id="currentCheckId">
+                <div class="row">
+                    <div class="col-12 col-md-7">
+                        <div class="card current-item-card mb-3">
+                            <div class="card-body">
+                                <h6 class="card-title">当前盘点物料</h6>
+                                <div id="currentItemInfo">
+                                    <p class="text-muted">扫描或输入物料编码自动加载</p>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="mb-3">
+                            <label>物料编码</label>
+                            <input type="text" class="form-control scanner-input" id="scanMaterialCode" placeholder="扫码或输入物料编码" autofocus>
+                            <div id="materialInfo" class="form-text"></div>
+                        </div>
+                        <div class="mb-3">
+                            <label>实盘数量</label>
+                            <input type="number" step="0.01" class="form-control" id="countedQty">
+                        </div>
+                        <div class="mb-3">
+                            <label>库位</label>
+                            <input type="text" class="form-control" id="countLocation" placeholder="例如：A1">
+                        </div>
+                        <div class="mb-3">
+                            <label>备注</label>
+                            <textarea class="form-control" id="countRemark" rows="2"></textarea>
+                        </div>
+                    </div>
+                    <div class="col-12 col-md-5">
+                        <div class="card">
+                            <div class="card-header">盘点进度</div>
+                            <div class="card-body">
+                                <p><strong>总物料数：</strong><span id="totalItems">0</span></p>
+                                <p><strong>已盘点：</strong><span id="countedItems">0</span></p>
+                                <p><strong>未盘点：</strong><span id="pendingItems">0</span></p>
+                                <div class="progress mb-2">
+                                    <div id="progressBar" class="progress-bar" role="progressbar" style="width: 0%">0%</div>
+                                </div>
+                                <hr>
+                                <div class="form-check form-switch">
+                                    <input class="form-check-input" type="checkbox" id="continuousMode" checked>
+                                    <label class="form-check-label" for="continuousMode">连续模式（提交后自动加载下一物料）</label>
+                                </div>
+                                <hr>
+                                <p><strong>下一条未盘点物料：</strong><span id="nextPendingCode">-</span></p>
+                                <p><small id="nextPendingName" class="text-muted"></small></p>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <div id="diffDisplay" class="alert alert-info d-none"></div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" id="skipBtn">跳过当前物料</button>
+                <button type="button" class="btn btn-primary" id="autoSubmitBtn">手动提交</button>
+                <button type="button" class="btn btn-success" id="finishCheckBtn">结束盘点</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- 盘点明细查看模态框 -->
+<div class="modal fade" id="detailModal" tabindex="-1">
+    <div class="modal-dialog modal-lg">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title">盘点明细 - <span id="detailCheckNo"></span></h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <div class="mb-2">
+                    <button class="btn btn-success btn-sm" id="exportDetailBtn">导出Excel</button>
+                </div>
+                <div class="detail-table">
+                    <table class="table table-sm table-bordered">
+                        <thead class="sticky-top bg-white">
+                            <tr><th>物料编码</th><th>物料名称</th><th>规格</th><th>单位</th><th>系统库存</th><th>实盘数量</th><th>差异</th><th>库位</th><th>状态</th><th>盘点人</th><th>盘点时间</th><th>备注</th></tr>
+                        </thead>
+                        <tbody id="detailTableBody"></tbody>
+                    </table>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">关闭</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+    let currentCheckId = null;
+    let currentItems = [];
+    let currentPendingItems = [];
+    let currentItemIndex = -1;
+    
+    function loadCheckList() {
+        $('#checkListBody').html('<tr><td colspan="6" class="text-center">加载中...</td></tr>');
+        $.get('/api/inventory-check/list')
+            .done(function(data) {
+                let html = '';
+                if(data.length === 0) {
+                    html = '<tr><td colspan="6" class="text-center">暂无盘点单</td></tr>';
+                } else {
+                    data.forEach(ch => {
+                        let progress = `${ch.completed_items}/${ch.total_items}`;
+                        let statusClass = ch.status === 'completed' ? 'success' : 'warning';
+                        html += `<tr>
+                            <td>${ch.check_no}</td>
+                            <td>${ch.check_type === 'full' ? '全部盘点' : '抽盘'}</td>
+                            <td class="text-${statusClass}">${ch.status === 'completed' ? '已完成' : '进行中'}</td>
+                            <td>${ch.created_at}</td>
+                            <td>${progress}</td>
+                            <td>
+                                <button class="btn btn-sm btn-primary me-1" onclick="startCheck(${ch.id}, '${ch.check_no}')">开始盘点</button>
+                                <button class="btn btn-sm btn-info" onclick="viewDetail(${ch.id}, '${ch.check_no}')">查看明细</button>
+                            </td>
+                        </tr>`;
+                    });
+                }
+                $('#checkListBody').html(html);
+            })
+            .fail(function(err) {
+                $('#checkListBody').html('<tr><td colspan="6" class="text-center text-danger">加载失败，请检查网络或权限</td></tr>');
+                console.error(err);
+            });
+    }
+    
+    function startCheck(checkId, checkNo) {
+        currentCheckId = checkId;
+        $('#modalCheckNo').text(checkNo);
+        $.get(`/api/inventory-check/detail/${checkId}`)
+            .done(function(res) {
+                if(res.success) {
+                    currentItems = res.items;
+                    currentPendingItems = currentItems.filter(item => item.status !== 'counted').map(item => item.material_code);
+                    currentItemIndex = -1;
+                    updateProgressDisplay();
+                    loadNextPendingItem();
+                    $('#countModal').modal('show');
+                    $('#scanMaterialCode').val('').focus();
+                    $('#materialInfo').html('');
+                    $('#countedQty').val('');
+                    $('#countLocation').val('');
+                    $('#countRemark').val('');
+                    $('#diffDisplay').addClass('d-none');
+                } else {
+                    alert(res.message || '获取盘点单失败');
+                }
+            })
+            .fail(function() {
+                alert('网络错误，无法获取盘点明细');
+            });
+    }
+    
+    function updateProgressDisplay() {
+        const total = currentItems.length;
+        const counted = currentItems.filter(i => i.status === 'counted').length;
+        const pending = total - counted;
+        $('#totalItems').text(total);
+        $('#countedItems').text(counted);
+        $('#pendingItems').text(pending);
+        const percent = total === 0 ? 0 : (counted / total * 100).toFixed(1);
+        $('#progressBar').css('width', percent + '%').text(percent + '%');
+        if (pending > 0) {
+            const nextItem = currentItems.find(i => i.status !== 'counted');
+            if (nextItem) {
+                $('#nextPendingCode').text(nextItem.material_code);
+                $('#nextPendingName').text(nextItem.material_name);
+            } else {
+                $('#nextPendingCode').text('无');
+                $('#nextPendingName').text('');
+            }
+        } else {
+            $('#nextPendingCode').text('无');
+            $('#nextPendingName').text('');
+        }
+    }
+    
+    function loadNextPendingItem() {
+        const nextItem = currentItems.find(item => item.status !== 'counted');
+        if (nextItem) {
+            $('#scanMaterialCode').val(nextItem.material_code).trigger('blur');
+            $('#countedQty').val('');
+            $('#countLocation').val('');
+            $('#countRemark').val('');
+            $('#currentItemId').val('');
+            $('#diffDisplay').addClass('d-none');
+        } else {
+            alert('所有物料已盘点完成！');
+            finishCheck(true);
+        }
+    }
+    
+    // 物料编码输入框：按回车查询物料并聚焦到数量框
+    $('#scanMaterialCode').on('keypress', function(e) {
+        if(e.which === 13) { // 回车键
+            e.preventDefault();
+            const code = $(this).val().trim();
+            if(code) {
+                // 触发blur事件加载物料信息
+                $(this).blur();
+                // 延迟后聚焦到数量输入框
+                setTimeout(() => $('#countedQty').focus(), 100);
+            }
+        }
+    });
+    
+    $('#scanMaterialCode').on('blur', function() {
+        const code = $(this).val().trim();
+        if(!code) return;
+        const item = currentItems.find(i => i.material_code === code);
+        if(item) {
+            if(item.status === 'counted') {
+                $('#materialInfo').html(`<span class="text-warning">该物料已盘点过，实盘数量: ${item.counted_qty}，差异: ${item.diff_qty}</span>`);
+                $('#countedQty').val(item.counted_qty);
+                $('#countLocation').val(item.location);
+                $('#countRemark').val(item.remark);
+                $('#currentItemId').val(item.id);
+                $('#diffDisplay').removeClass('d-none').html(`上次实盘: ${item.counted_qty}，差异: ${item.diff_qty}`);
+            } else {
+                $('#materialInfo').html(`<span class="text-info">物料: ${item.material_name}，规格: ${item.specification || '-'}</span>`);
+                $('#countedQty').val('');
+                $('#countLocation').val('');
+                $('#countRemark').val('');
+                $('#currentItemId').val('');
+                $('#diffDisplay').addClass('d-none');
+            }
+            $('#currentItemInfo').html(`
+                <p><strong>${item.material_name}</strong> (${item.material_code})</p>
+                <p>规格: ${item.specification || '-'} | 单位: ${item.unit || '-'}</p>
+            `);
+        } else {
+            $('#materialInfo').html('<span class="text-danger">该物料不在本次盘点清单中</span>');
+            $('#currentItemInfo').html('<p class="text-muted">未找到物料</p>');
+        }
+    });
+    
+    // 数量输入框：按回车自动提交（如果连续模式开启则自动加载下一物料）
+    $('#countedQty').on('keypress', function(e) {
+        if(e.which === 13) { // 回车键
+            e.preventDefault();
+            autoSubmit();
+        }
+    });
+    
+    function autoSubmit() {
+        const materialCode = $('#scanMaterialCode').val().trim();
+        if(!materialCode) {
+            alert('请扫描或输入物料编码');
+            $('#scanMaterialCode').focus();
+            return;
+        }
+        const item = currentItems.find(i => i.material_code === materialCode);
+        if(!item) {
+            alert('物料不在盘点清单中');
+            return;
+        }
+        const countedQty = parseFloat($('#countedQty').val());
+        if(isNaN(countedQty)) {
+            alert('请输入实盘数量');
+            $('#countedQty').focus();
+            return;
+        }
+        const location = $('#countLocation').val();
+        const remark = $('#countRemark').val();
+        const itemId = $('#currentItemId').val();
+        
+        let url = itemId ? '/api/inventory-check/update' : '/api/inventory-check/count';
+        let payload = itemId ? {item_id: parseInt(itemId), counted_qty: countedQty, location: location, remark: remark}
+                             : {check_id: currentCheckId, material_code: materialCode, counted_qty: countedQty, location: location, remark: remark};
+        
+        $('#autoSubmitBtn').prop('disabled', true).text('提交中...');
+        $.ajax({
+            url: url,
+            type: 'POST',
+            contentType: 'application/json',
+            data: JSON.stringify(payload),
+            success: function(res) {
+                if(res.success) {
+                    const idx = currentItems.findIndex(i => i.material_code === materialCode);
+                    if(idx !== -1) {
+                        currentItems[idx].status = 'counted';
+                        currentItems[idx].counted_qty = countedQty;
+                        currentItems[idx].diff_qty = res.diff_qty;
+                        currentItems[idx].location = location;
+                        currentItems[idx].remark = remark;
+                    }
+                    updateProgressDisplay();
+                    // 如果连续模式开启，自动加载下一个未盘点物料
+                    if($('#continuousMode').is(':checked')) {
+                        loadNextPendingItem();
+                        $('#scanMaterialCode').focus();
+                    } else {
+                        // 不清空表单，让用户继续
+                        $('#scanMaterialCode').val('').focus();
+                    }
+                } else {
+                    alert(res.message || '提交失败');
+                }
+            },
+            error: function(err) {
+                alert('请求失败，请查看控制台');
+                console.error(err);
+            },
+            complete: function() {
+                $('#autoSubmitBtn').prop('disabled', false).text('手动提交');
+            }
+        });
+    }
+    
+    function skipCurrent() {
+        const pendingItems = currentItems.filter(i => i.status !== 'counted');
+        if (pendingItems.length === 0) {
+            alert('没有未盘点的物料了');
+            finishCheck(true);
+            return;
+        }
+        loadNextPendingItem();
+        $('#scanMaterialCode').focus();
+    }
+    
+    function finishCheck(force = false) {
+        const total = currentItems.length;
+        const counted = currentItems.filter(i => i.status === 'counted').length;
+        const pending = total - counted;
+        if (pending > 0 && !force) {
+            if (confirm(`还有 ${pending} 条物料未盘点，是否强制结束盘点？\n\n点击“确定”将强制完成盘点，未盘点物料将保持未盘点状态。\n点击“取消”返回继续盘点。`)) {
+                forceCompleteCheck();
+            }
+        } else if (pending === 0) {
+            forceCompleteCheck();
+        } else if (force) {
+            forceCompleteCheck();
+        }
+    }
+    
+    function forceCompleteCheck() {
+        if (confirm('确定结束本次盘点吗？未盘点的物料将保持未盘点状态。')) {
+            $.ajax({
+                url: '/api/inventory-check/complete',
+                type: 'POST',
+                contentType: 'application/json',
+                data: JSON.stringify({check_id: currentCheckId}),
+                success: function(res) {
+                    if(res.success) {
+                        alert('盘点已结束');
+                        $('#countModal').modal('hide');
+                        loadCheckList();
+                    } else {
+                        alert(res.message || '结束失败');
+                    }
+                },
+                error: function() {
+                    alert('请求失败');
+                }
+            });
+        }
+    }
+    
+    function viewDetail(checkId, checkNo) {
+        $('#detailCheckNo').text(checkNo);
+        $('#detailTableBody').html('<tr><td colspan="12" class="text-center">加载中...</td></tr>');
+        $('#detailModal').modal('show');
+        
+        $.get(`/api/inventory-check/detail/${checkId}`)
+            .done(function(res) {
+                if(res.success) {
+                    let html = '';
+                    res.items.forEach(item => {
+                        let statusText = item.status === 'counted' ? '已盘点' : '未盘点';
+                        let statusClass = item.status === 'counted' ? 'text-success' : 'text-warning';
+                        html += `<tr>
+                            <td>${item.material_code}</td>
+                            <td>${item.material_name}</td>
+                            <td>${item.specification || '-'}</td>
+                            <td>${item.unit || '-'}</td>
+                            <td>${item.system_qty}</td>
+                            <td>${item.counted_qty !== 0 ? item.counted_qty : '-'}</td>
+                            <td>${item.diff_qty !== 0 ? item.diff_qty : '-'}</td>
+                            <td>${item.location || '-'}</td>
+                            <td class="${statusClass}">${statusText}</td>
+                            <td>${item.counted_by_name || '-'}</td>
+                            <td>${item.counted_at || '-'}</td>
+                            <td>${item.remark || '-'}</td>
+                        </tr>`;
+                    });
+                    $('#detailTableBody').html(html);
+                    $('#exportDetailBtn').off('click').on('click', function() {
+                        window.location.href = `/api/inventory-check/export/${checkId}`;
+                    });
+                } else {
+                    $('#detailTableBody').html(`<tr><td colspan="12" class="text-center text-danger">${res.message}</td></tr>`);
+                }
+            })
+            .fail(function() {
+                $('#detailTableBody').html('<tr><td colspan="12" class="text-center text-danger">加载失败</td></tr>');
+            });
+    }
+    
+    $('#autoSubmitBtn').click(autoSubmit);
+    $('#skipBtn').click(skipCurrent);
+    $('#finishCheckBtn').click(() => finishCheck(false));
+    
+    function createCheck(type) {
+        $('#btnFullCheck, #btnSpotCheck').prop('disabled', true);
+        $('#createMsg').text('正在创建盘点单...');
+        $.ajax({
+            url: '/api/inventory-check/create',
+            type: 'POST',
+            contentType: 'application/json',
+            data: JSON.stringify({check_type: type}),
+            success: function(res) {
+                if(res.success) {
+                    alert(`盘点单创建成功，单号: ${res.check_no}`);
+                    loadCheckList();
+                } else {
+                    alert(res.message || '创建失败');
+                }
+            },
+            error: function(err) {
+                alert('创建失败，请检查网络或权限');
+                console.error(err);
+            },
+            complete: function() {
+                $('#btnFullCheck, #btnSpotCheck').prop('disabled', false);
+                $('#createMsg').text('');
+            }
+        });
+    }
+    
+    $('#btnFullCheck').click(() => { if(confirm('确定创建全部盘点单吗？将包含所有有库存的物料。')) createCheck('full'); });
+    $('#btnSpotCheck').click(() => { if(confirm('确定创建抽盘点单吗？将包含当天有出入库的物料及随机10种其他物料。')) createCheck('spot'); });
+    
+    loadCheckList();
+</script>
+{% endblock %}

@@ -1,0 +1,457 @@
+{% extends "base.html" %}
+{% block content %}
+<style>
+    .edit-mode-active {
+        border: 2px solid #ffc107 !important;
+        box-shadow: 0 0 8px rgba(255, 193, 7, 0.5);
+    }
+    .editing-row {
+        background-color: #fff3cd !important;
+    }
+    #editModeBadge {
+        display: none;
+    }
+</style>
+<h2>批量入库</h2>
+<div class="row">
+    <div class="col-md-12">
+        <div class="card">
+            <div class="card-body">
+                <form id="batchInboundForm">
+                    <div class="mb-3">
+                        <label for="transaction_no" class="form-label">入库单号（可为空，系统自动生成）</label>
+                        <input type="text" class="form-control" id="transaction_no" name="transaction_no" placeholder="留空则自动生成">
+                    </div>
+                    <div class="mb-3">
+                        <label for="inbound_category" class="form-label">入库类别</label>
+                        <select class="form-select" id="inbound_category">
+                            <option value="采购入库">采购入库</option>
+                            <option value="其他入库">其他入库</option>
+                            <option value="样品入库">样品入库</option>
+                        </select>
+                        <div class="form-text text-muted">注：其他入库和样品入库不参与本月入库核算</div>
+                    </div>
+                    <hr>
+                    <div class="row">
+                        <div class="col-md-6">
+                            <div class="card" id="inputCard">
+                                <div class="card-header d-flex justify-content-between align-items-center">
+                                    添加入库明细
+                                    <span class="badge bg-warning text-dark" id="editModeBadge">编辑模式</span>
+                                </div>
+                                <div class="card-body">
+                                    <div class="mb-3">
+                                        <label for="material_code" class="form-label">物料编码（支持扫码）</label>
+                                        <div class="input-group-scan">
+                                            <input type="text" class="form-control scanner-input" id="material_code" placeholder="扫码或输入物料编码">
+                                            <button type="button" class="btn btn-outline-primary btn-scan" data-target="material_code" title="扫码">
+                                                <i class="bi bi-qr-code-scan"></i>
+                                            </button>
+                                        </div>
+                                        <div id="materialInfo" class="form-text"></div>
+                                    </div>
+                                    <div class="mb-3">
+                                        <label for="quantity" class="form-label">数量</label>
+                                        <input type="number" step="0.01" class="form-control" id="quantity">
+                                    </div>
+                                    <div class="mb-3">
+                                        <label for="location" class="form-label">存放车间</label>
+                                        <select class="form-select" id="location">
+                                            <option value="生箔一车间">生箔一车间</option>
+                                            <option value="生箔二车间">生箔二车间</option>
+                                            <option value="分切一车间">分切一车间</option>
+                                            <option value="分切二车间">分切二车间</option>
+                                        </select>
+                                    </div>
+                                    <div class="mb-3">
+                                        <label for="storage_location" class="form-label">库位（货位）</label>
+                                        <input type="text" class="form-control" id="storage_location" placeholder="例如：A1">
+                                    </div>
+                                    <div class="mb-3">
+                                        <label for="remark_line" class="form-label">备注</label>
+                                        <input type="text" class="form-control" id="remark_line" placeholder="单条备注">
+                                    </div>
+                                    <div class="d-flex gap-2">
+                                        <button type="button" class="btn btn-primary" id="addItemBtn">添加到明细列表</button>
+                                        <button type="button" class="btn btn-secondary" id="clearFormBtn">清空表单</button>
+                                        <button type="button" class="btn btn-outline-warning" id="cancelEditBtn" style="display:none;">取消编辑</button>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="col-md-6">
+                            <div class="card">
+                                <div class="card-header">
+                                    已添加明细
+                                    <button type="button" class="btn btn-sm btn-danger float-end" id="clearAllItemsBtn">清空全部</button>
+                                </div>
+                                <div class="card-body" style="max-height: 400px; overflow-y: auto;">
+                                    <table class="table table-sm table-bordered" id="itemsTable">
+                                        <thead>
+                                            <tr><th>物料编码</th><th>物料名称</th><th>数量</th><th>车间</th><th>库位</th><th>备注</th><th>操作</th></tr>
+                                        </thead>
+                                        <tbody id="itemsBody"></tbody>
+                                    </table>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="mt-3">
+                        <button type="button" class="btn btn-success" id="submitBatchBtn">提交入库</button>
+                        <span id="submitStatus" class="ms-3 text-muted"></span>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- 物料快速添加模态框 -->
+<div class="modal fade" id="quickAddMaterialModal" tabindex="-1">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title">物料不存在，请快速添加</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <div class="mb-3">
+                    <label>物料编码</label>
+                    <input type="text" class="form-control" id="new_material_code" readonly>
+                </div>
+                <div class="mb-3">
+                    <label>物料名称 <span class="text-danger">*</span></label>
+                    <input type="text" class="form-control" id="new_material_name">
+                </div>
+                <div class="mb-3">
+                    <label>规格</label>
+                    <input type="text" class="form-control" id="new_material_spec">
+                </div>
+                <div class="mb-3">
+                    <label>单位</label>
+                    <input type="text" class="form-control" id="new_material_unit">
+                </div>
+                <div class="mb-3">
+                    <label>预设库位</label>
+                    <input type="text" class="form-control" id="new_material_location">
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">取消</button>
+                <button type="button" class="btn btn-primary" id="confirmAddMaterial">确认添加并继续</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+    let items = [];
+    let pendingAddCode = null;
+    let editIndex = -1; // -1表示新增，>=0表示编辑模式
+
+    function renderItems() {
+        let html = '';
+        items.forEach((item, idx) => {
+            const isEditing = (idx === editIndex);
+            html += `<tr class="${isEditing ? 'editing-row' : ''}">
+                <td>${escapeHtml(item.material_code)}</td>
+                <td>${escapeHtml(item.material_name)}</td>
+                <td>${item.quantity}</td>
+                <td>${escapeHtml(item.location)}</td>
+                <td>${escapeHtml(item.storage_location)}</td>
+                <td>${escapeHtml(item.remark)}</td>
+                <td>
+                    <button class="btn btn-sm btn-warning" onclick="editItem(${idx})">${isEditing ? '正在编辑' : '编辑'}</button>
+                    <button class="btn btn-sm btn-danger" onclick="removeItem(${idx})">删除</button>
+                </td>
+            </tr>`;
+        });
+        $('#itemsBody').html(html);
+        $('#submitStatus').text(`共 ${items.length} 条明细`);
+    }
+
+    function setEditMode(editing) {
+        if (editing) {
+            $('#editModeBadge').show();
+            $('#cancelEditBtn').show();
+            $('#addItemBtn').text('保存修改');
+            $('#inputCard').addClass('edit-mode-active');
+        } else {
+            $('#editModeBadge').hide();
+            $('#cancelEditBtn').hide();
+            $('#addItemBtn').text('添加到明细列表');
+            $('#inputCard').removeClass('edit-mode-active');
+        }
+    }
+
+    function clearInputForm(resetEditMode) {
+        $('#material_code').val('');
+        $('#quantity').val('');
+        $('#location').val('生箔一车间');
+        $('#storage_location').val('');
+        $('#remark_line').val('');
+        $('#materialInfo').html('');
+        $('#material_code').focus();
+        // 重置编辑状态
+        if (resetEditMode !== false) {
+            const oldEditIndex = editIndex;
+            editIndex = -1;
+            setEditMode(false);
+            if (oldEditIndex >= 0) {
+                renderItems(); // 刷新移除高亮
+            }
+        }
+    }
+
+    window.editItem = function(idx) {
+        const item = items[idx];
+        // 如果已经有编辑中的项，先保存原先的编辑状态
+        if (editIndex >= 0 && editIndex !== idx) {
+            // 先清除旧的编辑状态
+            const prevEdit = editIndex;
+            editIndex = -1;
+            renderItems(); // 刷新去掉旧的高亮
+        }
+        editIndex = idx;
+        setEditMode(true);
+        renderItems(); // 刷新显示高亮
+
+        $('#material_code').val(item.material_code);
+        // 主动查询物料信息（回调方式避免setTimeout）
+        $.get(`/api/material/${item.material_code}`)
+            .done(function(res) {
+                if (res.exists) {
+                    $('#materialInfo').html(`<span class="text-info">${escapeHtml(res.name)} | ${escapeHtml(res.specification)} | 良品库存:${res.available_qty}</span>`);
+                }
+            });
+        // 直接填充其他字段（不依赖API返回）
+        $('#quantity').val(item.quantity);
+        $('#location').val(item.location);
+        $('#storage_location').val(item.storage_location);
+        $('#remark_line').val(item.remark);
+        $('#material_code').focus();
+    };
+
+    function escapeHtml(str) {
+        if (!str) return '';
+        return str.replace(/[&<>]/g, function(m) {
+            if (m === '&') return '&';
+            if (m === '<') return '<';
+            if (m === '>') return '>';
+            return m;
+        });
+    }
+
+    window.removeItem = function(idx) {
+        if (idx === editIndex) {
+            editIndex = -1;
+            setEditMode(false);
+            clearInputForm(false);
+        } else if (idx < editIndex) {
+            // 如果删除的项在编辑项之前，编辑索引减1
+            editIndex--;
+        }
+        items.splice(idx, 1);
+        renderItems();
+    };
+
+    function addItemToLocal(materialCode, materialName, quantity, location, storageLocation, remark) {
+        if (!materialCode || !materialName || isNaN(quantity) || quantity <= 0 || !location) {
+            alert('请完整填写物料编码、数量、存放车间');
+            return false;
+        }
+        const item = {
+            material_code: materialCode,
+            material_name: materialName,
+            quantity: quantity,
+            location: location,
+            storage_location: storageLocation,
+            remark: remark
+        };
+        if (editIndex >= 0) {
+            // 编辑模式：替换对应项
+            items[editIndex] = item;
+            editIndex = -1;
+            setEditMode(false);
+        } else {
+            items.push(item);
+        }
+        renderItems();
+        // 清空输入框
+        clearInputForm(false);
+        return true;
+    }
+
+    $('#material_code').on('blur', function() {
+        const code = $(this).val().trim();
+        if(!code) return;
+        $.get(`/api/material/${code}`)
+            .done(res => {
+                if(res.exists) {
+                    $('#materialInfo').html(`<span class="text-info">${escapeHtml(res.name)} | ${escapeHtml(res.specification)} | 良品库存:${res.available_qty}</span>`);
+                } else {
+                    pendingAddCode = code;
+                    $('#new_material_code').val(code);
+                    $('#new_material_name').val('');
+                    $('#new_material_spec').val('');
+                    $('#new_material_unit').val('');
+                    $('#new_material_location').val('');
+                    $('#quickAddMaterialModal').modal('show');
+                }
+            })
+            .fail(() => $('#materialInfo').html('<span class="text-danger">查询物料失败</span>'));
+    });
+
+    $('#confirmAddMaterial').click(function() {
+        const newMaterial = {
+            material_code: $('#new_material_code').val(),
+            name: $('#new_material_name').val(),
+            specification: $('#new_material_spec').val(),
+            unit: $('#new_material_unit').val(),
+            location: $('#new_material_location').val()
+        };
+        if(!newMaterial.name) {
+            alert('物料名称不能为空');
+            return;
+        }
+        $.ajax({
+            url: '/api/material',
+            type: 'POST',
+            contentType: 'application/json',
+            data: JSON.stringify(newMaterial),
+            success: function(res) {
+                if(res.success) {
+                    alert('物料添加成功');
+                    $('#quickAddMaterialModal').modal('hide');
+                    $('#material_code').trigger('blur');
+                } else {
+                    alert(res.message);
+                }
+            },
+            error: () => alert('添加物料失败')
+        });
+    });
+
+    $('#addItemBtn').click(function() {
+        const materialCode = $('#material_code').val().trim();
+        const quantity = parseFloat($('#quantity').val());
+        const location = $('#location').val();
+        const storageLocation = $('#storage_location').val().trim();
+        const remark = $('#remark_line').val().trim();
+        
+        if(!materialCode) {
+            alert('请填写物料编码');
+            $('#material_code').focus();
+            return;
+        }
+        if(isNaN(quantity) || quantity <= 0) {
+            alert('请填写有效的数量');
+            $('#quantity').focus();
+            return;
+        }
+        if(!location) {
+            alert('请选择存放车间');
+            return;
+        }
+        
+        // 获取物料名称
+        $.get(`/api/material/${materialCode}`)
+            .done(res => {
+                if(res.exists) {
+                    addItemToLocal(materialCode, res.name, quantity, location, storageLocation, remark);
+                } else {
+                    alert('物料不存在，请先扫描有效物料编码或添加新物料');
+                }
+            })
+            .fail(() => alert('查询物料失败'));
+    });
+
+    // 取消编辑按钮
+    $('#cancelEditBtn').click(function() {
+        if (editIndex >= 0) {
+            if (confirm('取消编辑？修改的内容将不会保存。')) {
+                clearInputForm(true);
+            }
+        }
+    });
+
+    $('#clearFormBtn').click(function() {
+        clearInputForm(true);
+    });
+
+    $('#clearAllItemsBtn').click(function() {
+        if(confirm('清空所有已添加的明细？')) {
+            items = [];
+            editIndex = -1;
+            setEditMode(false);
+            renderItems();
+            clearInputForm(false);
+        }
+    });
+
+    $('#submitBatchBtn').click(function() {
+        if(items.length === 0) {
+            alert('请至少添加一条入库明细');
+            return;
+        }
+        
+        const transactionNo = $('#transaction_no').val().trim();
+        const category = $('#inbound_category').val();
+        const payload = {
+            transaction_no: transactionNo,
+            category: category,
+            items: items.map(i => ({
+                material_code: i.material_code,
+                quantity: i.quantity,
+                location: i.location,
+                storage_location: i.storage_location,
+                remark: i.remark
+            }))
+        };
+        
+        $('#submitBatchBtn').prop('disabled', true).text('提交中...');
+        $('#submitStatus').text('正在提交...');
+        
+        $.ajax({
+            url: '/api/batch-inbound',
+            type: 'POST',
+            contentType: 'application/json',
+            data: JSON.stringify(payload),
+            success: function(res) {
+                if(res.success) {
+                    let msg = res.message;
+                    if(res.errors && res.errors.length > 0) {
+                        msg += '\n\n错误明细:\n' + res.errors.join('\n');
+                    }
+                    alert(msg);
+                    if(res.transaction_no) {
+                        $('#transaction_no').val(res.transaction_no);
+                    }
+                    // 清空明细
+                    items = [];
+                    editIndex = -1;
+                    setEditMode(false);
+                    renderItems();
+                    clearInputForm(false);
+                    $('#transaction_no').val('');
+                } else {
+                    alert(res.message);
+                }
+            },
+            error: function(xhr) {
+                let errMsg = '提交失败';
+                try {
+                    const resp = JSON.parse(xhr.responseText);
+                    errMsg = resp.message || errMsg;
+                } catch(e) {}
+                alert(errMsg);
+            },
+            complete: function() {
+                $('#submitBatchBtn').prop('disabled', false).text('提交入库');
+                $('#submitStatus').text('');
+            }
+        });
+    });
+</script>
+{% include "scanner_modal.html" %}
+{% endblock %}

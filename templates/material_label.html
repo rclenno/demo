@@ -1,0 +1,75 @@
+{% extends "base.html" %}
+{% block content %}
+<h2>物料标签生成</h2>
+<div class="card">
+    <div class="card-body">
+        <p>请选择要打印标签的物料（可多选），每页将自动生成2张标签（90mm×120mm）。</p>
+        <div class="row">
+            {% for material in materials %}
+            <div class="col-md-3 mb-2">
+                <div class="form-check">
+                    <input class="form-check-input material-checkbox" type="checkbox" value="{{ material.material_code }}" id="mat_{{ material.id }}">
+                    <label class="form-check-label" for="mat_{{ material.id }}">
+                        {{ material.material_code }} - {{ material.name }}
+                    </label>
+                </div>
+            </div>
+            {% endfor %}
+        </div>
+        <div class="mt-3">
+            <button class="btn btn-primary" id="printSelected">打印选中物料标签</button>
+            <button class="btn btn-success" id="exportSelected">导出Excel</button>
+            <button class="btn btn-secondary" id="selectAll">全选</button>
+            <button class="btn btn-secondary" id="deselectAll">取消全选</button>
+        </div>
+    </div>
+</div>
+<script>
+    $('#selectAll').click(() => $('.material-checkbox').prop('checked', true));
+    $('#deselectAll').click(() => $('.material-checkbox').prop('checked', false));
+    $('#printSelected').click(function() {
+        const selected = [];
+        $('.material-checkbox:checked').each(function() { selected.push($(this).val()); });
+        if(selected.length === 0) { alert('请至少选择一个物料'); return; }
+        
+        $.ajax({
+            url: '/api/print-material-labels',
+            type: 'POST',
+            contentType: 'application/json',
+            data: JSON.stringify({material_codes: selected}),
+            success: function(html) {
+                const win = window.open();
+                win.document.write(html);
+                win.document.close();
+                win.focus();
+                win.print();
+            },
+            error: function(xhr) {
+                alert('生成失败：' + (xhr.responseJSON ? xhr.responseJSON.error : '服务器错误'));
+            }
+        });
+    });
+    
+    $('#exportSelected').click(function() {
+        const selected = [];
+        $('.material-checkbox:checked').each(function() { selected.push($(this).val()); });
+        if(selected.length === 0) { alert('请至少选择一个物料'); return; }
+        $.ajax({
+            url: '/api/export-material-labels-excel',
+            type: 'POST',
+            contentType: 'application/json',
+            data: JSON.stringify({material_codes: selected}),
+            xhrFields: { responseType: 'blob' },
+            success: function(blob) {
+                const link = document.createElement('a');
+                const url = URL.createObjectURL(blob);
+                link.href = url;
+                link.download = '物料标签.xlsx';
+                link.click();
+                URL.revokeObjectURL(url);
+            },
+            error: () => alert('导出失败')
+        });
+    });
+</script>
+{% endblock %}

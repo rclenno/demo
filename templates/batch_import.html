@@ -1,0 +1,25 @@
+<!-- templates/batch_import.html -->
+{% extends "base.html" %}
+{% block content %}
+<h2>批量导入/更新库存</h2>
+<div class="card">
+    <div class="card-body">
+        <form method="POST" enctype="multipart/form-data">
+            <div class="mb-3">
+                <label for="excel_file" class="form-label">选择Excel文件</label>
+                <input class="form-control" type="file" id="excel_file" name="excel_file" accept=".xlsx,.xls" required>
+                <div class="form-text">请确保Excel包含列：物料编码、物料名称、规格、总库存、生箔一车间等（与系统模板一致）</div>
+            </div>
+            <button type="submit" class="btn btn-primary">上传并导入</button>
+        </form>
+    </div>
+</div>
+<div class="mt-4">
+    <h5>说明</h5>
+    <ul>
+        <li>系统会根据物料编码自动判断新增或更新现有物料。</li>
+        <li>支持更新库存数量、车间库存、库位等信息。</li>
+        <li>请使用系统导出的标准格式Excel文件。</li>
+    </ul>
+</div>
+{% endblock %}

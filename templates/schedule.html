@@ -1,0 +1,255 @@
+{% extends "base.html" %}
+{% block content %}
+<style>
+    .schedule-container { max-width: 1200px; margin: 0 auto; }
+    .worker-card {
+        border-left: 4px solid #0d6efd;
+        transition: all 0.3s;
+    }
+    .worker-card:hover { box-shadow: 0 2px 8px rgba(0,0,0,0.1); }
+    .shift-badge {
+        font-size: 0.75rem;
+        padding: 2px 6px;
+        border-radius: 10px;
+    }
+    .import-area {
+        border: 2px dashed #ccc;
+        border-radius: 8px;
+        padding: 20px;
+        text-align: center;
+        transition: all 0.3s;
+        cursor: pointer;
+    }
+    .import-area:hover { border-color: #0d6efd; background: #f8f9fa; }
+    @media (max-width: 576px) {
+        .table { font-size: 12px; }
+        .btn-sm { font-size: 11px; padding: 3px 8px; }
+    }
+</style>
+
+<div class="schedule-container">
+    <div class="d-flex justify-content-between align-items-center flex-wrap mb-3">
+        <h4><i class="bi bi-calendar-check"></i> 人员排班管理</h4>
+        <div>
+            <button class="btn btn-outline-primary btn-sm" onclick="$('#excelFile').click()">
+                <i class="bi bi-upload"></i> 导入Excel
+            </button>
+            <input type="file" id="excelFile" accept=".xlsx,.xls" style="display:none">
+            <a href="/api/schedule/template" class="btn btn-outline-success btn-sm ms-1">
+                <i class="bi bi-download"></i> 下载模板
+            </a>
+            <button class="btn btn-outline-danger btn-sm ms-1" onclick="clearDateSchedule()">
+                <i class="bi bi-trash"></i> 清空日期
+            </button>
+        </div>
+    </div>
+
+    <!-- 日期筛选 -->
+    <div class="row mb-3">
+        <div class="col-6 col-md-3">
+            <label class="form-label small">开始日期</label>
+            <input type="date" class="form-control form-control-sm" id="startDate">
+        </div>
+        <div class="col-6 col-md-3">
+            <label class="form-label small">结束日期</label>
+            <input type="date" class="form-control form-control-sm" id="endDate">
+        </div>
+        <div class="col-12 col-md-2 d-flex align-items-end mt-2 mt-md-0">
+            <button class="btn btn-primary btn-sm w-100" onclick="loadSchedule()"><i class="bi bi-search"></i> 查询</button>
+        </div>
+    </div>
+
+    <!-- 排班列表 -->
+    <div class="card">
+        <div class="card-body p-0">
+            <div class="table-responsive">
+                <table class="table table-hover table-striped mb-0" id="scheduleTable">
+                    <thead>
+                        <tr>
+                            <th>日期</th>
+                            <th>姓名</th>
+                            <th>班次</th>
+                            <th>部门</th>
+                            <th>备注</th>
+                            <th>操作</th>
+                        </tr>
+                    </thead>
+                    <tbody id="scheduleBody"></tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- 导入结果展示模态框 -->
+<div class="modal fade" id="importResultModal" tabindex="-1">
+    <div class="modal-dialog modal-lg">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title">导入结果</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body" id="importResultBody"></div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">关闭</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+$(document).ready(function() {
+    // 设置默认日期范围（最近7天）
+    var today = new Date();
+    var weekAgo = new Date(today);
+    weekAgo.setDate(today.getDate() - 7);
+    $('#startDate').val(weekAgo.toISOString().split('T')[0]);
+    $('#endDate').val(today.toISOString().split('T')[0]);
+    loadSchedule();
+
+    // 导入Excel
+    $('#excelFile').change(function() {
+        var file = this.files[0];
+        if (!file) return;
+        var formData = new FormData();
+        formData.append('file', file);
+        $('#importResultBody').html('<div class="text-center py-3"><div class="spinner-border text-primary" role="status"><span class="visually-hidden">加载中...</span></div><p class="mt-2">正在解析排班文件...</p></div>');
+        var modal = new bootstrap.Modal(document.getElementById('importResultModal'));
+        modal.show();
+        $.ajax({
+            url: '/api/schedule/import',
+            method: 'POST',
+            data: formData,
+            processData: false,
+            contentType: false,
+            success: function(res) {
+                var html = '';
+                if (res.success) {
+                    html += '<div class="alert alert-success">✅ ' + res.message + '</div>';
+                } else {
+                    html += '<div class="alert alert-danger">❌ ' + res.message + '</div>';
+                }
+                if (res.details && res.details.length > 0) {
+                    html += '<h6 class="mt-3">导入详情：</h6>';
+                    html += '<div style="max-height:400px;overflow-y:auto">';
+                    html += '<table class="table table-sm table-bordered">';
+                    html += '<thead><tr><th>姓名</th><th>日期范围</th><th>班次天数</th><th>状态</th></tr></thead><tbody>';
+                    res.details.forEach(function(d) {
+                        var statusClass = d.status === 'success' ? 'text-success' : 'text-warning';
+                        html += '<tr class="' + statusClass + '">';
+                        html += '<td>' + (d.worker_name || '') + '</td>';
+                        html += '<td>' + (d.date_range || '') + '</td>';
+                        html += '<td>' + (d.day_count || 0) + '</td>';
+                        html += '<td>' + (d.status === 'success' ? '✅' : '⚠️ ' + (d.error || '')) + '</td>';
+                        html += '</tr>';
+                    });
+                    html += '</tbody></table></div>';
+                }
+                if (res.errors && res.errors.length > 0) {
+                    html += '<div class="alert alert-warning mt-2"><strong>警告：</strong><br>';
+                    res.errors.forEach(function(e) {
+                        html += '⚠️ ' + e + '<br>';
+                    });
+                    html += '</div>';
+                }
+                $('#importResultBody').html(html);
+                loadSchedule();
+            },
+            error: function(xhr) {
+                var msg = '导入失败，请检查文件格式';
+                try {
+                    var r = JSON.parse(xhr.responseText);
+                    msg = r.message || msg;
+                } catch(e) {}
+                $('#importResultBody').html('<div class="alert alert-danger">❌ ' + msg + '</div>');
+            }
+        });
+        $(this).val('');
+    });
+});
+
+function loadSchedule() {
+    var startDate = $('#startDate').val();
+    var endDate = $('#endDate').val();
+    if (!startDate || !endDate) { alert('请选择日期范围'); return; }
+    
+    $.get('/api/schedule/list', { start_date: startDate, end_date: endDate })
+        .done(function(data) {
+            var tbody = $('#scheduleBody');
+            tbody.empty();
+            if (!data || data.length === 0) {
+                tbody.html('<tr><td colspan="6" class="text-center text-muted py-3">暂无排班数据</td></tr>');
+                return;
+            }
+            data.forEach(function(s) {
+                var shiftBadge = '';
+                if (s.shift) {
+                    var cls = 'bg-info';
+                    if (s.shift.indexOf('夜') >= 0) cls = 'bg-dark';
+                    else if (s.shift.indexOf('白') >= 0) cls = 'bg-primary';
+                    else if (s.shift.indexOf('休') >= 0) cls = 'bg-secondary';
+                    shiftBadge = '<span class="badge ' + cls + '">' + escapeHtml(s.shift) + '</span>';
+                } else {
+                    shiftBadge = '-';
+                }
+                tbody.append(`
+                    <tr>
+                        <td>${s.schedule_date}</td>
+                        <td><strong>${escapeHtml(s.worker_name)}</strong></td>
+                        <td>${shiftBadge}</td>
+                        <td>${escapeHtml(s.department) || '-'}</td>
+                        <td>${escapeHtml(s.remark) || '-'}</td>
+                        <td>
+                            <button class="btn btn-danger btn-sm" onclick="deleteSchedule(${s.id})">
+                                <i class="bi bi-x-circle"></i>
+                            </button>
+                        </td>
+                    </tr>
+                `);
+            });
+        })
+        .fail(function() { alert('加载失败'); });
+}
+
+function deleteSchedule(id) {
+    if (!confirm('确认删除该排班记录？')) return;
+    $.ajax({
+        url: '/api/schedule/delete',
+        method: 'POST',
+        contentType: 'application/json',
+        data: JSON.stringify({ id: id }),
+        success: function(res) {
+            if (res.success) { loadSchedule(); }
+            else { alert(res.message); }
+        }
+    });
+}
+
+function clearDateSchedule() {
+    var date = prompt('请输入要清空的日期 (YYYY-MM-DD):');
+    if (!date) return;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) { alert('日期格式错误'); return; }
+    if (!confirm(`确认清空 ${date} 的所有排班？`)) return;
+    $.ajax({
+        url: '/api/schedule/clear-date',
+        method: 'POST',
+        contentType: 'application/json',
+        data: JSON.stringify({ date: date }),
+        success: function(res) {
+            alert(res.message);
+            if (res.success) loadSchedule();
+        }
+    });
+}
+
+function escapeHtml(str) {
+    if (!str) return '';
+    return str.replace(/[&<>]/g, function(m) {
+        if (m === '&') return '&';
+        if (m === '<') return '<';
+        if (m === '>') return '>';
+        return m;
+    });
+}
+</script>
+{% endblock %}

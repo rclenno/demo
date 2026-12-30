@@ -1,0 +1,113 @@
+{% extends "base.html" %}
+{% block content %}
+<h2>库位库存调整</h2>
+<div class="card">
+    <div class="card-body">
+        <div class="row">
+            <div class="col-md-6">
+                <div class="mb-3">
+                    <label for="material_code" class="form-label">物料编码</label>
+                    <input type="text" id="material_code" class="form-control" placeholder="扫码或输入物料编码" autofocus>
+                    <div id="material_info" class="form-text"></div>
+                </div>
+                <div class="mb-3">
+                    <label for="storage_location" class="form-label">库位</label>
+                    <input type="text" id="storage_location" class="form-control" placeholder="例如：A1">
+                </div>
+                <div class="mb-3">
+                    <label for="adjust_qty" class="form-label">调整数量（正数为增加，负数为减少）</label>
+                    <div class="input-group">
+                        <input type="number" step="0.01" class="form-control" id="adjust_qty">
+                        <button class="btn btn-outline-primary" type="button" id="quickDecreaseBtn">减少10</button>
+                        <button class="btn btn-outline-primary" type="button" id="quickIncreaseBtn">增加10</button>
+                    </div>
+                </div>
+                <div class="mb-3">
+                    <label for="remark" class="form-label">调整原因</label>
+                    <textarea id="remark" class="form-control" rows="2"></textarea>
+                </div>
+                <button id="submit_btn" class="btn btn-primary">执行调整</button>
+            </div>
+            <div class="col-md-6">
+                <div class="card">
+                    <div class="card-header">当前库位库存快照</div>
+                    <div class="card-body" id="current_locations">
+                        <p class="text-muted">扫描物料编码后显示</p>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+    let currentMaterial = null;
+    $('#material_code').on('blur', function() {
+        const code = $(this).val().trim();
+        if(!code) return;
+        $.get(`/api/transfer/query/${code}`)
+            .done(res => {
+                if(res.success) {
+                    currentMaterial = res.material;
+                    $('#material_info').html(`${res.material.name} | ${res.material.specification || '-'}`);
+                    let html = '<table class="table table-sm table-bordered"><thead><tr><th>库位</th><th>净库存</th></tr></thead><tbody>';
+                    res.locations.forEach(loc => {
+                        html += `<tr><td>${loc.name}</td><td>${loc.net}</td></tr>`;
+                    });
+                    html += '</tbody></table>';
+                    if(res.locations.length===0) html = '<p>该物料暂无自定义库位库存</p>';
+                    $('#current_locations').html(html);
+                } else {
+                    alert(res.message);
+                }
+            })
+            .fail(() => alert('查询物料信息失败'));
+    });
+    $('#submit_btn').click(function() {
+        const material_code = $('#material_code').val().trim();
+        const storage_location = $('#storage_location').val().trim();
+        const adjust_qty = parseFloat($('#adjust_qty').val());
+        const remark = $('#remark').val();
+        if(!material_code || !storage_location || isNaN(adjust_qty)) {
+            alert('请填写完整信息');
+            return;
+        }
+        $.ajax({
+            url: '/api/stock/adjust',
+            type: 'POST',
+            contentType: 'application/json',
+            data: JSON.stringify({
+                material_code: material_code,
+                storage_location: storage_location,
+                adjust_qty: adjust_qty,
+                remark: remark
+            }),
+            success: function(res) {
+                if(res.success) {
+                    alert('调整成功');
+                    // 重新查询当前物料库位信息以刷新显示
+                    $('#material_code').trigger('blur');
+                    $('#storage_location').val('');
+                    $('#adjust_qty').val('');
+                    $('#remark').val('');
+                } else {
+                    alert(res.message);
+                }
+            },
+            error: function(xhr) {
+                alert('请求失败，状态码: ' + xhr.status);
+            }
+        });
+    });
+    
+    $('#quickDecreaseBtn').click(() => {
+        let val = parseFloat($('#adjust_qty').val()) || 0;
+        $('#adjust_qty').val(val - 10);
+    });
+    $('#quickIncreaseBtn').click(() => {
+        let val = parseFloat($('#adjust_qty').val()) || 0;
+        $('#adjust_qty').val(val + 10);
+    });
+</script>
+
+{% endblock %}

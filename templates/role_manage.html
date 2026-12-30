@@ -1,0 +1,148 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
+    <h2 class="mb-0">角色管理</h2>
+    <button class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#roleModal" onclick="clearRoleForm()">
+        <i class="bi bi-plus-lg"></i> 新增角色
+    </button>
+</div>
+
+<div class="alert alert-light border small mb-3">
+    说明：这里的角色用于用户分类与角色分配；实际功能权限在「用户管理」中为每个用户单独勾选。
+    <code>admin</code>、<code>user</code> 为内置角色，不可删除。
+</div>
+
+<div class="table-responsive">
+    <table class="table table-bordered table-hover align-middle">
+        <thead>
+            <tr><th>ID</th><th>角色名称</th><th>角色描述</th><th>已分配用户</th><th>操作</th></tr>
+        </thead>
+        <tbody id="roleList"></tbody>
+    </table>
+</div>
+
+<!-- 新增/编辑角色模态框 -->
+<div class="modal fade" id="roleModal" tabindex="-1">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title" id="roleModalTitle">新增角色</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <input type="hidden" id="roleId">
+                <div class="mb-3">
+                    <label for="roleName" class="form-label">角色名称 <span class="text-danger">*</span></label>
+                    <input type="text" class="form-control" id="roleName" maxlength="80" required>
+                </div>
+                <div class="mb-3">
+                    <label for="roleDesc" class="form-label">角色描述</label>
+                    <input type="text" class="form-control" id="roleDesc" maxlength="200">
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">取消</button>
+                <button type="button" class="btn btn-primary" onclick="saveRole()">保存</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+    function escapeHtml(str) {
+        return String(str == null ? '' : str).replace(/[&<>"']/g, function (c) {
+            return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];
+        });
+    }
+
+    function loadRoles() {
+        $.get('/api/roles', function (data) {
+            let html = '';
+            data.forEach(function (r) {
+                const builtin = (r.name === 'admin' || r.name === 'user');
+                const userList = (r.users && r.users.length) ? r.users.map(escapeHtml).join('、') : '<span class="text-muted">未分配</span>';
+                html += '<tr>' +
+                    '<td>' + r.id + '</td>' +
+                    '<td><strong>' + escapeHtml(r.name) + '</strong>' + (builtin ? ' <span class="badge bg-secondary">内置</span>' : '') + '</td>' +
+                    '<td>' + escapeHtml(r.description) + '</td>' +
+                    '<td><small>' + userList + '</small></td>' +
+                    '<td>' +
+                        '<button class="btn btn-sm btn-warning me-1" onclick="editRole(' + r.id + ')">编辑</button>' +
+                        (builtin ? '<button class="btn btn-sm btn-outline-secondary" disabled title="内置角色不可删除">删除</button>' :
+                         '<button class="btn btn-sm btn-danger" onclick="deleteRole(' + r.id + ')">删除</button>') +
+                    '</td>' +
+                '</tr>';
+            });
+            if (!data.length) {
+                html = '<tr><td colspan="5" class="text-center text-muted py-4">暂无角色</td></tr>';
+            }
+            $('#roleList').html(html);
+        }).fail(function () {
+            $('#roleList').html('<tr><td colspan="5" class="text-center text-danger">角色列表加载失败，请刷新重试</td></tr>');
+        });
+    }
+
+    function clearRoleForm() {
+        $('#roleId').val('');
+        $('#roleName').val('');
+        $('#roleDesc').val('');
+        $('#roleModalTitle').text('新增角色');
+    }
+
+    function editRole(id) {
+        $.get('/api/roles', function (data) {
+            const r = data.find(function (item) { return item.id === id; });
+            if (!r) return;
+            $('#roleId').val(r.id);
+            $('#roleName').val(r.name);
+            $('#roleDesc').val(r.description || '');
+            $('#roleModalTitle').text('编辑角色 - ' + r.name);
+            $('#roleModal').modal('show');
+        });
+    }
+
+    function saveRole() {
+        const name = $('#roleName').val().trim();
+        if (!name) { alert('角色名不能为空'); return; }
+        const id = $('#roleId').val();
+        const data = {name: name, description: $('#roleDesc').val().trim()};
+        if (id) data.id = parseInt(id, 10);
+        $.ajax({
+            url: '/api/roles',
+            method: id ? 'PUT' : 'POST',
+            contentType: 'application/json',
+            data: JSON.stringify(data),
+            success: function (res) {
+                if (res.success) {
+                    $('#roleModal').modal('hide');
+                    loadRoles();
+                } else {
+                    alert(res.message || '保存失败');
+                }
+            },
+            error: function (xhr) {
+                alert((xhr.responseJSON && xhr.responseJSON.message) || '保存失败');
+            }
+        });
+    }
+
+    function deleteRole(id) {
+        if (!confirm('确定删除该角色？')) return;
+        $.ajax({
+            url: '/api/roles',
+            method: 'DELETE',
+            contentType: 'application/json',
+            data: JSON.stringify({id: id}),
+            success: function (res) {
+                if (res.success) loadRoles();
+                else alert(res.message || '删除失败');
+            },
+            error: function (xhr) {
+                alert((xhr.responseJSON && xhr.responseJSON.message) || '删除失败');
+            }
+        });
+    }
+
+    loadRoles();
+</script>
+{% endblock %}

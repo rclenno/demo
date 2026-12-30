@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="UTF-8">
+    <title>标签打印</title>
+    <script src="https://cdn.jsdelivr.net/npm/jsbarcode@3.11.5/dist/JsBarcode.all.min.js"></script>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        body {
+            background: white;
+            padding: 0;
+            margin: 0;
+        }
+        
+        /* 物料标签：每页2张，横向排列 */
+        .material-page {
+            page-break-after: always;
+            display: flex;
+            flex-wrap: wrap;
+            justify-content: space-between;
+            width: 100%;
+        }
+        .material-label {
+            width: 90mm;
+            height: 120mm;
+            border: 0.5pt solid #ccc;
+            box-sizing: border-box;
+            padding: 5mm;
+            position: relative;
+            background: white;
+            page-break-inside: avoid;
+        }
+        /* 物料标签布局 */
+        .material-logo {
+            position: absolute;
+            top: 3mm;
+            left: 3mm;
+            width: 20mm;
+            height: auto;
+        }
+        .material-logo img {
+            max-width: 100%;
+            height: auto;
+        }
+        .material-content {
+            margin-top: 15mm;
+            width: 100%;
+        }
+        .material-table {
+            width: 100%;
+            border-collapse: collapse;
+            font-size: 10pt;
+        }
+        .material-table td {
+            border: 1px solid #ddd;
+            padding: 2mm;
+            vertical-align: top;
+        }
+        .material-table td:first-child {
+            width: 30%;
+            font-weight: bold;
+            background-color: #f9f9f9;
+        }
+        .barcode-cell {
+            text-align: center;
+        }
+        .barcode-cell svg {
+            max-width: 90%;
+            height: auto;
+        }
+        .barcode-text {
+            font-size: 9pt;
+            margin-top: 2mm;
+            font-family: monospace;
+            text-align: center;
+        }
+        
+        /* 库位标签：每页3张，使用网格布局 */
+        .location-page {
+            page-break-after: always;
+            display: grid;
+            grid-template-columns: repeat(2, 90mm);
+            grid-template-rows: repeat(2, 120mm);
+            gap: 0;
+            justify-content: center;
+            align-items: center;
+            width: 100%;
+            height: 240mm; /* 2行高度 */
+        }
+        .location-label {
+            width: 90mm;
+            height: 120mm;
+            border: 0.5pt solid #ccc;
+            box-sizing: border-box;
+            padding: 5mm;
+            background: white;
+            page-break-inside: avoid;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            text-align: center;
+        }
+        .location-label svg {
+            max-width: 80%;
+            height: auto;
+            margin-bottom: 10px;
+        }
+        .location-name {
+            font-size: 14pt;
+            font-weight: bold;
+            margin-top: 10px;
+            font-family: "Microsoft YaHei", sans-serif;
+        }
+        
+        /* 打印优化 */
+        @media print {
+            body {
+                margin: 0;
+                padding: 0;
+            }
+            .material-label, .location-label {
+                border: 0.5pt solid #aaa;
+            }
+        }
+    </style>
+</head>
+<body>
+    {% if label_type == 'material' %}
+        <!-- 物料标签：每页2张 -->
+        {% for item in items %}
+            {% if loop.index0 % 2 == 0 %}<div class="material-page">{% endif %}
+            <div class="material-label">
+                <div class="material-logo">
+                    <img src="{{ url_for('static', filename='logo.png', _external=True) }}" alt="Logo" onerror="this.src='https://via.placeholder.com/60?text=LOGO'">
+                </div>
+                <div class="material-content">
+                    <table class="material-table">
+                        <tr>
+                            <td colspan="2" class="barcode-cell">
+                                <svg id="barcode-{{ loop.index }}"></svg>
+                                <div class="barcode-text">{{ item.material_code }}</div>
+                            </td>
+                        </tr>
+                        <tr>
+                            <td>物料名称</td>
+                            <td>{{ item.name }}</td>
+                        </tr>
+                        <tr>
+                            <td>物料规格</td>
+                            <td>{{ item.specification or '-' }}</td>
+                        </tr>
+                        <tr>
+                            <td>单位</td>
+                            <td>{{ item.unit or '-' }}</td>
+                        </tr>
+                        <tr>
+                            <td>预设库位</td>
+                            <td>{{ item.location or '-' }}</td>
+                        </tr>
+                    </table>
+                </div>
+            </div>
+            {% if loop.index0 % 2 == 1 or loop.last %}</div>{% endif %}
+        {% endfor %}
+        
+    {% elif label_type == 'location' %}
+        <!-- 库位标签：每页3张（2x2布局，最后一页可能不足） -->
+        {% for loc in items %}
+            {% if loop.index0 % 3 == 0 %}<div class="location-page">{% endif %}
+            <div class="location-label">
+                <svg id="barcode-loc-{{ loop.index }}"></svg>
+                <div class="location-name">{{ loc }}</div>
+            </div>
+            {% if loop.index0 % 3 == 2 or loop.last %}</div>{% endif %}
+        {% endfor %}
+    {% endif %}
+
+    <script>
+        window.onload = function() {
+            {% if label_type == 'material' %}
+                {% for item in items %}
+                    JsBarcode("#barcode-{{ loop.index }}", "{{ item.material_code }}", {
+                        format: "CODE128",
+                        width: 1.5,
+                        height: 40,
+                        displayValue: false
+                    });
+                {% endfor %}
+            {% elif label_type == 'location' %}
+                {% for loc in items %}
+                    JsBarcode("#barcode-loc-{{ loop.index }}", "{{ loc }}", {
+                        format: "CODE128",
+                        width: 1.5,
+                        height: 40,
+                        displayValue: false
+                    });
+                {% endfor %}
+            {% endif %}
+            
+            // 自动调用浏览器打印
+            setTimeout(function() {
+                window.print();
+            }, 500);
+        };
+    </script>
+</body>
+</html>

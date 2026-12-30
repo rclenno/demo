@@ -1,0 +1,251 @@
+{% extends "base.html" %}
+{% block content %}
+<style>
+    .scanner-input { font-family: monospace; font-size: 1.2rem; }
+    .stock-info { font-size: 0.9rem; }
+    .location-hint { color: #0d6efd; }
+</style>
+<h2>出库操作</h2>
+<div class="row">
+    <div class="col-12 col-md-6">
+        <form method="POST" id="outboundForm">
+            <div class="mb-3">
+                <label for="transaction_no" class="form-label">出库单号（可为空）</label>
+                <input type="text" class="form-control" id="transaction_no" name="transaction_no">
+            </div>
+            <div class="mb-3">
+                <label for="material_code" class="form-label">物料编码（支持扫码）</label>
+                <div class="input-group-scan">
+                    <input type="text" class="form-control scanner-input" id="material_code" name="material_code" required autofocus>
+                    <button type="button" class="btn btn-outline-primary btn-scan" data-target="material_code" title="扫码">
+                        <i class="bi bi-qr-code-scan"></i>
+                    </button>
+                </div>
+                <div id="materialInfo" class="form-text"></div>
+            </div>
+            <div class="mb-3">
+                <label for="category" class="form-label">出库类别</label>
+                <select class="form-select" id="category" name="category" required>
+                    <option value="生产领料">生产领料</option>
+                    <option value="销售出库">销售出库</option>
+                    <option value="报废出库">报废出库</option>
+                    <option value="其他出库">其他出库</option>
+                    <option value="不良出库">不良出库</option>
+                </select>
+            </div>
+            <div class="mb-3" id="workshopDiv">
+                <label for="location" class="form-label">出库车间</label>
+                <select class="form-select" id="location" name="location">
+                    <option value="">请选择车间</option>
+                </select>
+            </div>
+            <div class="mb-3">
+                <label for="storage_location" class="form-label">库位（可扫码或手动填写）</label>
+                <div class="input-group-scan">
+                    <input type="text" class="form-control" id="storage_location" name="storage_location" placeholder="例如：A-01货架">
+                    <button type="button" class="btn btn-outline-primary btn-scan" data-target="storage_location" title="扫码">
+                        <i class="bi bi-qr-code-scan"></i>
+                    </button>
+                </div>
+                <div id="locationHint" class="form-text text-muted"></div>
+            </div>
+            <div class="mb-3">
+                <label for="quantity" class="form-label">数量</label>
+                <input type="number" step="0.01" class="form-control" id="quantity" name="quantity" required>
+                <div id="stockLimit" class="form-text"></div>
+            </div>
+            <div class="mb-3">
+                <label for="remark" class="form-label">备注</label>
+                <textarea class="form-control" id="remark" name="remark" rows="2"></textarea>
+            </div>
+            <button type="submit" class="btn btn-danger">确认出库</button>
+        </form>
+    </div>
+    <div class="col-12 col-md-6">
+        <div class="card">
+            <div class="card-header">当前库存信息</div>
+            <div class="card-body stock-info" id="currentStock">
+                <p>输入物料编码后自动显示</p>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+    let currentStockData = null;       // 物料完整信息
+    let currentLocationNet = null;     // 当前库位净库存
+    let currentWorkshop = null;        // 当前选中的车间
+
+    $('#material_code').on('blur', function() {
+        const code = $(this).val().trim();
+        if(!code) return;
+        $.get(`/api/material/stock-info/${code}`)
+            .done(function(res) {
+                if(res.success) {
+                    currentStockData = res;
+                    updateMaterialDisplay(res);
+                    updateFormByCategory();
+                } else {
+                    $('#materialInfo').html(`<span class="text-danger">${res.message}</span>`);
+                    $('#currentStock').html('<p class="text-danger">物料不存在</p>');
+                    currentStockData = null;
+                }
+            })
+            .fail(() => $('#materialInfo').html('<span class="text-danger">查询失败</span>'));
+    });
+
+    function updateMaterialDisplay(res) {
+        const m = res.material;
+        $('#materialInfo').html(`<span class="text-info">${m.name} | ${m.specification}</span>`);
+        let html = `<p><strong>${m.name}</strong> ${m.specification}</p>`;
+        html += `<p>良品总库存: ${(res.workshops['生箔一车间']||0)+(res.workshops['生箔二车间']||0)+(res.workshops['分切一车间']||0)+(res.workshops['分切二车间']||0)} ${m.unit}</p>`;
+        html += `<p>不良品库存: ${res.defective_qty} ${m.unit}</p>`;
+        html += `<p>库位详情:</p><ul>`;
+        res.locations.forEach(loc => {
+            html += `<li>${loc.name}: ${loc.net}</li>`;
+        });
+        html += `</ul>`;
+        $('#currentStock').html(html);
+    }
+
+    function updateFormByCategory() {
+        const category = $('#category').val();
+        if(!currentStockData) return;
+        if(category === '不良出库') {
+            $('#workshopDiv').hide();
+            $('#location').prop('required', false);
+            const maxQty = currentStockData.defective_qty;
+            $('#stockLimit').html(`最大可出库数量（不良品）: ${maxQty}`);
+            $('#quantity').attr('max', maxQty);
+            $('#locationHint').text('不良出库时库位可选填');
+        } else {
+            $('#workshopDiv').show();
+            $('#location').prop('required', true);
+            const workshops = currentStockData.workshops;
+            let options = '<option value="">请选择车间</option>';
+            for(const [name, qty] of Object.entries(workshops)) {
+                options += `<option value="${name}">${name} (库存: ${qty})</option>`;
+            }
+            $('#location').html(options);
+            if(Object.keys(workshops).length > 0) {
+                const firstWorkshop = Object.keys(workshops)[0];
+                $('#location').val(firstWorkshop);
+                $('#location').trigger('change'); // 触发加载库位推荐
+            }
+        }
+    }
+
+    // 车间变化时：获取该车间下该物料的库存和推荐库位
+    $('#location').change(function() {
+        const workshop = $(this).val();
+        const materialCode = $('#material_code').val().trim();
+        if(!materialCode || !workshop) return;
+        currentWorkshop = workshop;
+        $.get(`/api/workshop/locations/${materialCode}/${encodeURIComponent(workshop)}`)
+            .done(function(res) {
+                if(res.success) {
+                    $('#quantity').attr('max', res.workshop_qty);
+                    $('#stockLimit').html(`当前车间 ${workshop} 可用库存: ${res.workshop_qty}`);
+                    if(res.recommended_location) {
+                        $('#storage_location').val(res.recommended_location);
+                        $('#locationHint').text(`推荐库位: ${res.recommended_location}`);
+                        fetchLocationStock(); // 查询该库位净库存
+                    } else {
+                        $('#storage_location').val('');
+                        $('#locationHint').text('该车间下无可用库位，可手动填写');
+                        currentLocationNet = null;
+                    }
+                } else {
+                    $('#locationHint').text('获取库位失败');
+                }
+            })
+            .fail(() => $('#locationHint').text('获取库位信息失败'));
+    });
+
+    // 查询当前物料在当前库位的净库存
+    function fetchLocationStock() {
+        const materialCode = $('#material_code').val().trim();
+        const storageLoc = $('#storage_location').val().trim();
+        if(!materialCode || !storageLoc) {
+            currentLocationNet = null;
+            return;
+        }
+        $.get(`/api/location/stock/${materialCode}/${encodeURIComponent(storageLoc)}`)
+            .done(function(res) {
+                if(res.success) {
+                    currentLocationNet = res.net_qty;
+                    $('#locationHint').html(`库位“${storageLoc}”当前净库存: ${currentLocationNet}`);
+                    validateQuantityLimit();
+                } else {
+                    currentLocationNet = null;
+                }
+            });
+    }
+
+    // 校验数量上限（车间库存 & 库位净库存）
+    function validateQuantityLimit() {
+        const category = $('#category').val();
+        let maxAllowed = Infinity;
+        if(category === '不良出库') {
+            maxAllowed = currentStockData ? currentStockData.defective_qty : 0;
+        } else {
+            const workshopMax = parseFloat($('#quantity').attr('max')) || 0;
+            maxAllowed = workshopMax;
+            if(currentLocationNet !== null && currentLocationNet >= 0) {
+                maxAllowed = Math.min(maxAllowed, currentLocationNet);
+                $('#stockLimit').html(`当前车间可用: ${workshopMax}，库位净库存: ${currentLocationNet}，最大可出库: ${maxAllowed}`);
+            } else {
+                $('#stockLimit').html(`当前车间可用: ${workshopMax}`);
+            }
+        }
+        $('#quantity').attr('max', maxAllowed);
+        const currentVal = parseFloat($('#quantity').val());
+        if(currentVal > maxAllowed && maxAllowed >=0) {
+            $('#quantity').val(maxAllowed);
+        }
+    }
+
+    $('#storage_location').on('blur', function() {
+        fetchLocationStock();
+    });
+
+    $('#category').change(function() {
+        updateFormByCategory();
+        if($('#category').val() !== '不良出库') {
+            $('#location').trigger('change');
+        } else {
+            $('#storage_location').val('');
+            $('#locationHint').text('');
+        }
+    });
+
+    $('#quantity').on('input', function() {
+        validateQuantityLimit();
+    });
+
+    // 提交前最终校验
+    $('#outboundForm').on('submit', function(e) {
+        const quantity = parseFloat($('#quantity').val());
+        const maxQty = parseFloat($('#quantity').attr('max'));
+        if(isNaN(quantity) || quantity <= 0) {
+            e.preventDefault();
+            alert('请输入有效的出库数量');
+            return false;
+        }
+        if(quantity > maxQty) {
+            e.preventDefault();
+            alert(`出库数量不能超过 ${maxQty}`);
+            return false;
+        }
+        // 对不良出库的特殊提示
+        if($('#category').val() === '不良出库' && quantity > 0) {
+            if(!confirm('确认不良品出库？出库后将减少不良库存和总库存。')) {
+                e.preventDefault();
+                return false;
+            }
+        }
+        return true;
+    });
+</script>
+{% include "scanner_modal.html" %}
+{% endblock %}

@@ -1,0 +1,494 @@
+<!-- 扫码模态框组件 - 可被任意页面 include -->
+<!-- 使用方法: 在页面末尾添加 include "scanner_modal.html" -->
+<!-- 在需要扫码的输入框旁添加: button class="btn btn-outline-primary btn-scan" data-target="input_id" -->
+<!-- APK 原生环境使用 ML Kit 原生扫码（不需要 HTTPS） -->
+<!-- 浏览器 HTTPS 环境使用 html5-qrcode 摄像头扫码 -->
+<!-- 浏览器 HTTP 环境使用拍照扫码（文件上传 + scanFile 解码，绕过 HTTPS 限制） -->
+<link rel="stylesheet" href="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.css">
+<style>
+    #qrReader {
+        width: 100% !important;
+        border: none !important;
+    }
+    #qrReader__dashboard_section_csr {
+        display: none !important;
+    }
+    #qrReader__dashboard_section_swaplink {
+        display: none !important;
+    }
+    #qrReader video {
+        width: 100% !important;
+        border-radius: 12px;
+        object-fit: cover;
+    }
+    #qrReader__scan_region {
+        background: #000;
+        border-radius: 12px;
+        min-height: 200px;
+    }
+    #qrReader__scan_region img {
+        display: none !important;
+    }
+    .scanner-modal-footer {
+        display: flex;
+        gap: 8px;
+        padding: 12px 16px;
+        border-top: 1px solid #e9ecef;
+    }
+    .scanner-modal-footer .btn {
+        flex: 1;
+    }
+    .scanner-status {
+        text-align: center;
+        padding: 8px;
+        font-size: 14px;
+        color: #6c757d;
+    }
+    .scanner-status.success {
+        color: #198754;
+    }
+    .scanner-status.error {
+        color: #dc3545;
+    }
+    /* 扫码按钮样式 */
+    .btn-scan {
+        vertical-align: middle;
+        padding: 0.375rem 0.6rem;
+    }
+    .input-group-scan {
+        display: flex;
+        gap: 6px;
+        align-items: stretch;
+    }
+    .input-group-scan .form-control {
+        flex: 1;
+    }
+    .input-group-scan .btn-scan {
+        white-space: nowrap;
+    }
+    /* 原生扫码遮罩 */
+    .native-scan-overlay {
+        position: fixed;
+        top: 0; left: 0; right: 0; bottom: 0;
+        background: rgba(0,0,0,0.85);
+        z-index: 9999;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        color: #fff;
+        font-size: 16px;
+        gap: 16px;
+    }
+    .native-scan-overlay .spinner-border {
+        width: 48px;
+        height: 48px;
+    }
+    /* 拍照扫码按钮（HTTP 降级模式） */
+    .photo-scan-btn {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 12px;
+        padding: 40px 20px;
+        cursor: pointer;
+    }
+    .photo-scan-btn .icon {
+        font-size: 48px;
+    }
+    .photo-scan-btn .text {
+        font-size: 16px;
+        color: #0d6efd;
+        font-weight: 600;
+    }
+    .photo-scan-btn .hint {
+        font-size: 13px;
+        color: #999;
+    }
+</style>
+
+<!-- 扫码模态框（浏览器模式使用） -->
+<div class="modal fade" id="scannerModal" tabindex="-1" data-bs-backdrop="static">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header py-2">
+                <h5 class="modal-title"><i class="bi bi-qr-code-scan"></i> 扫码识别</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" id="scannerCloseBtn"></button>
+            </div>
+            <div class="modal-body p-2">
+                <!-- 摄像头扫码区域（HTTPS 模式） -->
+                <div id="qrReader"></div>
+                <!-- 拍照扫码区域（HTTP 降级模式） -->
+                <div id="photoScanArea" style="display:none;">
+                    <div class="photo-scan-btn" id="photoScanBtn">
+                        <div class="icon">📷</div>
+                        <div class="text">点击拍照扫码</div>
+                        <div class="hint">拍摄包含条码/二维码的照片</div>
+                    </div>
+                </div>
+                <div class="scanner-status" id="scannerStatus">正在启动摄像头...</div>
+            </div>
+            <div class="scanner-modal-footer">
+                <button type="button" class="btn btn-outline-secondary" id="scannerSwitchCamera">
+                    <i class="bi bi-camera-switch"></i> 切换摄像头
+                </button>
+                <button type="button" class="btn btn-outline-primary" id="scannerFlash">
+                    <i class="bi bi-lightning"></i> 手电筒
+                </button>
+                <button type="button" class="btn btn-danger" data-bs-dismiss="modal">关闭</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- 隐藏的文件输入（HTTP 拍照扫码用） -->
+<input type="file" id="fileScanInput" accept="image/*" capture="environment" style="display:none;">
+
+<script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+<script>
+(function() {
+    let html5QrCode = null;
+    let currentCamera = 'environment';
+    let scanTargetId = null;
+    let isScanning = false;
+    let torchSupported = false;
+    let torchOn = false;
+    let scanMode = 'camera'; // 'camera' or 'photo'
+
+    // 检测是否在 Capacitor 原生环境（且 BarcodeScanner 插件可用）
+    function isCapacitorNative() {
+        return typeof window.Capacitor !== 'undefined' &&
+               typeof Capacitor.isNativePlatform === 'function' &&
+               Capacitor.isNativePlatform() &&
+               Capacitor.Plugins &&
+               Capacitor.Plugins.BarcodeScanner;
+    }
+
+    // 原生扫码（APK 内使用，不需要 HTTPS）
+    async function nativeScan(targetId) {
+        scanTargetId = targetId;
+
+        // 显示遮罩
+        let overlay = document.getElementById('nativeScanOverlay');
+        if (!overlay) {
+            overlay = document.createElement('div');
+            overlay.id = 'nativeScanOverlay';
+            overlay.className = 'native-scan-overlay';
+            overlay.innerHTML =
+                '<div class="spinner-border text-primary" role="status"></div>' +
+                '<div>正在启动摄像头...</div>' +
+                '<div style="font-size:13px;color:#aaa;">将二维码/条形码对准摄像头</div>';
+            document.body.appendChild(overlay);
+        }
+        overlay.style.display = 'flex';
+
+        try {
+            const BarcodeScanner = Capacitor.Plugins.BarcodeScanner;
+
+            // 检查权限
+            const permResult = await BarcodeScanner.checkPermissions();
+            if (permResult.camera !== 'granted') {
+                overlay.querySelector('div:nth-child(2)').textContent = '请允许摄像头权限';
+                const reqResult = await BarcodeScanner.requestPermissions();
+                if (reqResult.camera !== 'granted') {
+                    overlay.style.display = 'none';
+                    alert('需要摄像头权限才能扫码，请在设置中开启');
+                    return;
+                }
+            }
+
+            // 设置扫码监听
+            const listener = await BarcodeScanner.addListener('barcodesScanned', async function(event) {
+                if (event.barcodes && event.barcodes.length > 0) {
+                    const decodedText = event.barcodes[0].rawValue;
+                    console.log('[Native Scanner] 扫码结果:', decodedText);
+
+                    // 填充目标输入框
+                    if (scanTargetId) {
+                        const targetInput = document.getElementById(scanTargetId);
+                        if (targetInput) {
+                            targetInput.value = decodedText.trim();
+                            targetInput.dispatchEvent(new Event('blur'));
+                            targetInput.dispatchEvent(new Event('change'));
+                        }
+                    }
+
+                    // 震动反馈
+                    if (navigator.vibrate) navigator.vibrate(200);
+
+                    // 停止扫码
+                    try { await BarcodeScanner.stopScan(); } catch(e) {}
+                    listener.remove();
+
+                    // 隐藏遮罩
+                    overlay.style.display = 'none';
+                    scanTargetId = null;
+                }
+            });
+
+            // 启动扫码
+            await BarcodeScanner.startScan({
+                formats: [
+                    'QR_CODE', 'CODE_128', 'CODE_39', 'CODE_93',
+                    'EAN_13', 'EAN_8', 'UPC_A', 'UPC_E',
+                    'DATA_MATRIX', 'PDF_417', 'ITF', 'CODABAR', 'AZTEC'
+                ]
+            });
+
+            // 更新遮罩提示
+            overlay.querySelector('.spinner-border').style.display = 'none';
+            overlay.querySelector('div:nth-child(2)').textContent = '扫码中...';
+
+        } catch(err) {
+            console.error('[Native Scanner] 错误:', err);
+            overlay.style.display = 'none';
+
+            // 尝试停止可能的扫码会话
+            try {
+                const BarcodeScanner = Capacitor.Plugins.BarcodeScanner;
+                await BarcodeScanner.stopScan();
+            } catch(e) {}
+
+            alert('扫码失败: ' + (err.message || err));
+            scanTargetId = null;
+        }
+    }
+
+    // ===== 浏览器模式扫码 =====
+
+    function fillScanResult(decodedText) {
+        console.log('[Scanner] 扫码结果:', decodedText);
+        const status = document.getElementById('scannerStatus');
+        status.textContent = '识别成功: ' + decodedText;
+        status.className = 'scanner-status success';
+
+        if (scanTargetId) {
+            const targetInput = document.getElementById(scanTargetId);
+            if (targetInput) {
+                targetInput.value = decodedText.trim();
+                targetInput.dispatchEvent(new Event('blur'));
+                targetInput.dispatchEvent(new Event('change'));
+            }
+        }
+
+        if (navigator.vibrate) navigator.vibrate(200);
+
+        setTimeout(function() {
+            stopScanner();
+            const modal = bootstrap.Modal.getInstance(document.getElementById('scannerModal'));
+            if (modal) modal.hide();
+        }, 600);
+    }
+
+    function onScanSuccess(decodedText, decodedResult) {
+        fillScanResult(decodedText);
+    }
+
+    function onScanFailure(error) {
+        // 静默处理
+    }
+
+    function startScanner() {
+        if (isScanning) return;
+        const status = document.getElementById('scannerStatus');
+
+        // 检查安全上下文
+        if (!window.isSecureContext) {
+            // HTTP 模式：切换到拍照扫码
+            scanMode = 'photo';
+            document.getElementById('qrReader').style.display = 'none';
+            document.getElementById('photoScanArea').style.display = 'block';
+            document.getElementById('scannerSwitchCamera').style.display = 'none';
+            document.getElementById('scannerFlash').style.display = 'none';
+            status.textContent = '当前为 HTTP 模式，请拍照扫码';
+            status.className = 'scanner-status';
+            return;
+        }
+
+        // HTTPS 模式：使用摄像头扫码
+        scanMode = 'camera';
+        document.getElementById('qrReader').style.display = 'block';
+        document.getElementById('photoScanArea').style.display = 'none';
+        document.getElementById('scannerSwitchCamera').style.display = '';
+        document.getElementById('scannerFlash').style.display = '';
+
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+            status.innerHTML = '<i class="bi bi-exclamation-triangle"></i> 当前浏览器不支持摄像头调用<br>' +
+                '<small>请使用 Chrome、Safari 或 Edge 浏览器</small>';
+            status.className = 'scanner-status error';
+            return;
+        }
+
+        status.textContent = '正在启动摄像头...';
+        status.className = 'scanner-status';
+
+        try {
+            html5QrCode = new Html5Qrcode('qrReader');
+            const config = {
+                fps: 10,
+                qrbox: { width: 250, height: 250 },
+                aspectRatio: 1.0,
+                experimentalFeatures: {
+                    useBarCodeDetectorIfSupported: true
+                }
+            };
+
+            html5QrCode.start(
+                { facingMode: currentCamera },
+                config,
+                onScanSuccess,
+                onScanFailure
+            ).then(function() {
+                isScanning = true;
+                status.textContent = '将二维码/条形码对准框内';
+                status.className = 'scanner-status';
+
+                const videoTrack = html5QrCode.getRunningTrackCameraCapabilities();
+                if (videoTrack && videoTrack.torchFeature) {
+                    torchSupported = true;
+                }
+            }).catch(function(err) {
+                console.error('[Scanner] 启动失败:', err);
+                let errMsg = String(err);
+                if (errMsg.includes('not supported') || errMsg.includes('NotAllowedError')) {
+                    errMsg = '摄像头访问被拒绝，请在浏览器设置中允许摄像头权限';
+                } else if (errMsg.includes('NotFoundError') || errMsg.includes('DevicesNotFoundError')) {
+                    errMsg = '未检测到摄像头设备';
+                } else if (errMsg.includes('NotReadableError')) {
+                    errMsg = '摄像头被其他程序占用，请关闭后重试';
+                }
+                status.textContent = '摄像头启动失败: ' + errMsg;
+                status.className = 'scanner-status error';
+                if (currentCamera === 'environment') {
+                    currentCamera = 'user';
+                    setTimeout(startScanner, 500);
+                }
+            });
+        } catch(e) {
+            console.error('[Scanner] 初始化失败:', e);
+            status.textContent = '扫码初始化失败: ' + e.message;
+            status.className = 'scanner-status error';
+        }
+    }
+
+    function stopScanner() {
+        if (html5QrCode && isScanning) {
+            html5QrCode.stop().then(function() {
+                html5QrCode.clear();
+                isScanning = false;
+                torchOn = false;
+                torchSupported = false;
+            }).catch(function(err) {
+                console.warn('[Scanner] 停止失败:', err);
+                isScanning = false;
+            });
+        }
+    }
+
+    // ===== 拍照扫码（HTTP 降级模式）=====
+
+    function handleFileScan(event) {
+        const file = event.target.files[0];
+        if (!file) return;
+
+        const status = document.getElementById('scannerStatus');
+        status.textContent = '正在识别条码...';
+        status.className = 'scanner-status';
+
+        // 使用 html5-qrcode 的 scanFile 方法解码图片中的条码
+        try {
+            // 复用已有的 Html5Qrcode 实例，或创建新的
+            if (!html5QrCode) {
+                html5QrCode = new Html5Qrcode('qrReader');
+            }
+
+            html5QrCode.scanFile(file, false)
+                .then(function(decodedText) {
+                    console.log('[Scanner] 拍照扫码结果:', decodedText);
+                    fillScanResult(decodedText);
+                })
+                .catch(function(err) {
+                    console.error('[Scanner] 拍照扫码失败:', err);
+                    status.textContent = '未能识别条码，请重试';
+                    status.className = 'scanner-status error';
+                    // 重置文件输入，允许重新选择
+                    event.target.value = '';
+                });
+        } catch(e) {
+            console.error('[Scanner] scanFile 初始化失败:', e);
+            // 如果 scanFile 不可用，尝试用 zxing 或其他方式
+            status.textContent = '扫码初始化失败: ' + e.message;
+            status.className = 'scanner-status error';
+        }
+    }
+
+    // 拍照扫码按钮点击
+    document.getElementById('photoScanBtn').addEventListener('click', function() {
+        document.getElementById('fileScanInput').value = '';
+        document.getElementById('fileScanInput').click();
+    });
+
+    // 文件选择事件
+    document.getElementById('fileScanInput').addEventListener('change', handleFileScan);
+
+    // 切换摄像头（浏览器 HTTPS 模式）
+    document.getElementById('scannerSwitchCamera').addEventListener('click', function() {
+        currentCamera = (currentCamera === 'environment') ? 'user' : 'environment';
+        stopScanner();
+        setTimeout(startScanner, 300);
+    });
+
+    // 手电筒（浏览器 HTTPS 模式）
+    document.getElementById('scannerFlash').addEventListener('click', function() {
+        if (!torchSupported || !html5QrCode) return;
+        try {
+            torchOn = !torchOn;
+            html5QrCode.applyVideoConstraints({
+                advanced: [{ torch: torchOn }]
+            });
+            this.innerHTML = torchOn
+                ? '<i class="bi bi-lightning-fill"></i> 关闭'
+                : '<i class="bi bi-lightning"></i> 手电筒';
+        } catch(e) {
+            console.warn('[Scanner] 手电筒切换失败:', e);
+        }
+    });
+
+    // 模态框关闭时停止摄像头
+    document.getElementById('scannerModal').addEventListener('hidden.bs.modal', function() {
+        stopScanner();
+        // 重置 UI 状态
+        document.getElementById('scannerStatus').textContent = '正在启动摄像头...';
+        document.getElementById('scannerStatus').className = 'scanner-status';
+        document.getElementById('scannerFlash').innerHTML = '<i class="bi bi-lightning"></i> 手电筒';
+        document.getElementById('qrReader').style.display = 'block';
+        document.getElementById('photoScanArea').style.display = 'none';
+        document.getElementById('scannerSwitchCamera').style.display = '';
+        document.getElementById('scannerFlash').style.display = '';
+        scanTargetId = null;
+    });
+
+    // 模态框显示时启动扫码
+    document.getElementById('scannerModal').addEventListener('shown.bs.modal', function() {
+        startScanner();
+    });
+
+    // ===== 统一扫码按钮绑定 =====
+    document.addEventListener('click', function(e) {
+        const btn = e.target.closest('.btn-scan');
+        if (!btn) return;
+        e.preventDefault();
+        scanTargetId = btn.getAttribute('data-target');
+
+        if (isCapacitorNative()) {
+            // APK 原生模式：直接调用原生摄像头扫码，不弹模态框
+            nativeScan(scanTargetId);
+        } else {
+            // 浏览器模式：弹出模态框（内部自动选择摄像头或拍照）
+            const modal = new bootstrap.Modal(document.getElementById('scannerModal'));
+            modal.show();
+        }
+    });
+})();
+</script>

@@ -1,0 +1,86 @@
+name: CI - Build & Verify
+
+on:
+  push:
+    branches: [main, master, dev, develop]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  python-verify:
+    runs-on: ubuntu-latest
+    env:
+      # 会话密钥在 CI 步骤中临时生成，不写入代码仓库
+      WAREHOUSE_DB_PATH: ${{ runner.temp }}/warehouse-ci.db
+      BACKUP_DIR: ${{ runner.temp }}/warehouse-backups
+      UPLOAD_FOLDER: ${{ runner.temp }}/warehouse-uploads
+      WAREHOUSE_BIND: 127.0.0.1:8000
+      WAREHOUSE_PIDFILE: ${{ runner.temp }}/gunicorn.pid
+      WAREHOUSE_ACCESSLOG: '-'
+      WAREHOUSE_ERRORLOG: '-'
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Syntax check
+        run: python -m compileall -q app.py models.py wechat_notify.py notification_dispatch.py backup_email.py wsgi.py gunicorn_conf.py dispatch_notifications.py
+
+      - name: Run test suite
+        env:
+          SECRET_KEY: ${{ secrets.SECRET_KEY }}
+        run: SECRET_KEY="${SECRET_KEY:-$(openssl rand -hex 32)}" python -m unittest discover -s tests -v
+
+      - name: WSGI boot smoke test (gunicorn)
+        env:
+          SECRET_KEY: ${{ secrets.SECRET_KEY }}
+        run: |
+          export SECRET_KEY="${SECRET_KEY:-$(openssl rand -hex 32)}"
+          gunicorn -c gunicorn_conf.py wsgi:application --daemon
+          for i in $(seq 1 20); do
+            if curl -fsS http://127.0.0.1:8000/api/ping; then
+              echo "WSGI boot OK"
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "Gunicorn failed to become ready"
+          cat "${WAREHOUSE_ERRORLOG}" 2>/dev/null || true
+          exit 1
+
+  docker-verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build Docker image
+        run: docker build -t warehouse-app:ci .
+
+      - name: Container boot smoke test
+        run: |
+          docker run -d --name warehouse-ci -p 18000:8000 \
+            -e SECRET_KEY="$(openssl rand -hex 32)" \
+            -e INIT_ADMIN_PASSWORD="$(openssl rand -hex 16)" \
+            warehouse-app:ci
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:18000/api/ping; then
+              echo "Docker boot OK"
+              docker logs warehouse-ci | tail -20
+              exit 0
+            fi
+            sleep 1
+          done
+          docker logs warehouse-ci
+          exit 1
