@@ -14,11 +14,12 @@ jobs:
     runs-on: ubuntu-latest
     env:
       # 会话密钥在 CI 步骤中临时生成，不写入代码仓库
-      WAREHOUSE_DB_PATH: ${{ runner.temp }}/warehouse-ci.db
-      BACKUP_DIR: ${{ runner.temp }}/warehouse-backups
-      UPLOAD_FOLDER: ${{ runner.temp }}/warehouse-uploads
+      # 注意：runner 上下文不可用于 job 级 env，因此使用 runner 的 /tmp 绝对路径
+      WAREHOUSE_DB_PATH: /tmp/warehouse-ci.db
+      BACKUP_DIR: /tmp/warehouse-backups
+      UPLOAD_FOLDER: /tmp/warehouse-uploads
       WAREHOUSE_BIND: 127.0.0.1:8000
-      WAREHOUSE_PIDFILE: ${{ runner.temp }}/gunicorn.pid
+      WAREHOUSE_PIDFILE: /tmp/warehouse-gunicorn.pid
       WAREHOUSE_ACCESSLOG: '-'
       WAREHOUSE_ERRORLOG: '-'
     steps:
